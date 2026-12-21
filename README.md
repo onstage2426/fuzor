@@ -116,8 +116,8 @@ The documentation is at [onstage2426.github.io/fuzor](https://onstage2426.github
 `vendor/onstage2426/fuzor/docs/`. Start with [Getting started](docs/getting-started.md) and
 [Concepts](docs/concepts.md); the [API reference](docs/reference.md) lists every class and option.
 
-Upgrading from 1.x: see [UPGRADE-2.0.md](UPGRADE-2.0.md) and the [changelog](CHANGELOG.md). Indexes
-written by 1.x have to be rebuilt.
+Upgrading from 1.x: the [changelog](CHANGELOG.md) lists every breaking change of 2.0. Indexes written by
+1.x have to be rebuilt.
 
 ## Contributing
 

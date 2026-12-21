@@ -12,11 +12,10 @@ const raw = 'https://raw.githubusercontent.com/onstage2426/fuzor/refs/heads'
 const site = 'https://onstage2426.github.io/fuzor'
 const branch = '2.x'
 
-// Links that leave docs/ (the changelog, the upgrade guide, the design notes) point to GitHub,
+// Links that leave docs/ (the changelog, the design notes) point to GitHub,
 // so the Markdown files keep the relative links that work on GitHub and in vendor/.
 const outside: Record<string, string> = {
   '../CHANGELOG.md': `${repo}/blob/${branch}/CHANGELOG.md`,
-  '../UPGRADE-2.0.md': `${repo}/blob/${branch}/UPGRADE-2.0.md`,
   'internals/decisions.md': `${repo}/blob/${branch}/docs/internals/decisions.md`,
 }
 
@@ -112,7 +111,6 @@ export default defineConfig({
       ] },
       { text: 'Reference', items: [
         { text: 'API reference', link: '/reference' },
-        { text: 'Upgrading from 1.x', link: `${repo}/blob/${branch}/UPGRADE-2.0.md` },
         { text: 'Changelog', link: `${repo}/blob/${branch}/CHANGELOG.md` },
       ] },
     ],

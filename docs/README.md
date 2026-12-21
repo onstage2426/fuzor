@@ -22,5 +22,5 @@
 **Reference**
 
 - [API reference](reference.md): every class, method and option, and the exceptions.
-- [Upgrading from 1.x](../UPGRADE-2.0.md) and the [changelog](../CHANGELOG.md).
+- [Changelog](../CHANGELOG.md): what changed in each release, including every breaking change of 2.0.
 - [Design decisions](internals/decisions.md): designs that were measured and rejected, with the evidence.
