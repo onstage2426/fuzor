@@ -1,7 +1,7 @@
 # Operations
 
-Running an index in production: readers and writers, rebuilding, snapshots, moving an index
-between servers, and the files on disk.
+Running an index in production: readers and writers, several indexes, rebuilding, snapshots,
+moving an index between servers, and the files on disk.
 
 ## Readers and writers
 
@@ -82,6 +82,14 @@ if ($stats['checkpointed'] < $stats['log']) {
 ```
 
 A separate read index does not have this problem: snapshots have no WAL.
+
+### Several indexes
+
+An index is one file with one schema, so keep one index per kind of document (products, articles)
+rather than one for everything: each gets the field roles and settings it needs, and a rebuild of
+one leaves the others alone. One index per language works the same way, as does one per tenant when
+tenants must never see each other's documents. Open as many as you need; each `Index` holds its own
+connection and caches.
 
 ## Rebuilding
 
