@@ -1,4 +1,4 @@
-<p align="center"><a href="https://github.com/onstage2426/fuzor" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/onstage2426/fuzor/refs/heads/assets/kit/fuzor-lockup-dark.svg"><img src="https://raw.githubusercontent.com/onstage2426/fuzor/refs/heads/assets/kit/fuzor-lockup-light.svg" width="440" alt="Fuzor"></picture></a></p>
+<p align="center"><a href="https://github.com/onstage2426/fuzor" target="_blank"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/onstage2426/fuzor/refs/heads/assets/kit/fuzor-lockup-dark.svg"><img src="https://raw.githubusercontent.com/onstage2426/fuzor/refs/heads/assets/kit/fuzor-lockup-light.svg" width="300" alt="Fuzor"></picture></a></p>
 
 <p align="center">
 <img alt="PHP 8.5+" src="https://img.shields.io/badge/PHP-8.5%2B-777BB4?logo=php&amp;logoColor=white">
