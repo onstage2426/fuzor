@@ -110,9 +110,11 @@ your application is usually the simpler choice.
 
 ## Documentation
 
-Start with [Getting started](docs/getting-started.md) and [Concepts](docs/concepts.md); every page is
-listed in the [documentation index](docs/README.md). The [API reference](docs/reference.md) lists every
-class and option.
+The documentation is at [onstage2426.github.io/fuzor](https://onstage2426.github.io/fuzor/), with
+[llms.txt](https://onstage2426.github.io/fuzor/llms.txt) for language models. The same Markdown is in
+[docs/](docs/README.md) and ships with the package, so it can be read offline in
+`vendor/onstage2426/fuzor/docs/`. Start with [Getting started](docs/getting-started.md) and
+[Concepts](docs/concepts.md); the [API reference](docs/reference.md) lists every class and option.
 
 Upgrading from 1.x: see [UPGRADE-2.0.md](UPGRADE-2.0.md) and the [changelog](CHANGELOG.md). Indexes
 written by 1.x have to be rebuilt.

@@ -11,8 +11,10 @@
 /tests/             export-ignore
 /infection.json5    export-ignore
 
-# Documentation
-/docs/              export-ignore
+# Documentation: docs/ ships with the package (readable offline, also by coding agents);
+# the design notes and the site build stay out
+/docs/internals/    export-ignore
+/site/              export-ignore
 /CONTRIBUTING.md    export-ignore
 /SECURITY.md        export-ignore
 
