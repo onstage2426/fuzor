@@ -12,11 +12,10 @@
 <p align="center"><b>Full-text search for PHP in a single SQLite file.</b><br>
 Typo-tolerant ranking, filters, facets and sorting, with no search server to run.</p>
 
-Fuzor indexes your documents into one SQLite file and searches them from PHP: BM25 ranking with typo
-tolerance and search-as-you-type, filters and facet counts for shop pages, sorting, highlighting and
-excerpts. It needs no service, no daemon and no package dependencies, only PHP's SQLite and mbstring
-extensions. Its options use the names and behaviour of Meilisearch (`filterableAttributes`,
-`matchingStrategy`, `typoTolerance`, `facetDistribution`, `_formatted`, …), so the concepts carry over.
+Fuzor indexes your documents into one SQLite file and searches them from PHP, with BM25 ranking,
+typo tolerance, filters, facet counts and sorting. Its options use the names and behaviour of
+Meilisearch (`filterableAttributes`, `matchingStrategy`, `typoTolerance`, `facetDistribution`,
+`_formatted`, …), so the concepts carry over.
 
 ## Quick start
 
@@ -56,44 +55,26 @@ $result->facetDistribution; // ['brand' => ['Fellwalk' => 1, 'Northpeak' => 1]]
 $index->search('waterprof boots'); // a typo still finds "Waterproof hiking boots"
 ```
 
-[Getting started](docs/getting-started.md) walks through a complete search page from here.
+[Getting started](docs/getting-started.md) builds a complete search page from here.
 
 ## Why Fuzor
 
-- **Results you can trust.** Totals are exact up to `totalHits` (1,000 by default), and facet counts are
-  exact over up to 50,000 matching documents. Where a limit makes a result approximate, the result says
-  so (`exhaustive`, `approximateFacets`, `warnings`) instead of quietly showing a smaller number. The
-  ranking is tested against a brute-force reference implementation, and CI runs the tests on the oldest
-  supported SQLite (3.46.0) and the latest release.
-- **Fast where a shop spends its time.** On a catalog of tens of thousands of products, shop pages
-  with facets and sorted listings take a few milliseconds and searches tens of milliseconds, and an
-  update or delete of a few hundred products well under a second. What each option costs is in
-  [Performance](docs/performance.md).
-- **Grows with you.** On over a million products, searches and filtered category pages with facets
-  stay within tens of milliseconds, in one PHP process.
-- **Nothing to operate.** One file per index, read by any number of PHP workers. Rebuilds, snapshots and
-  installing an index built on another server publish the new file atomically, so readers never see a
-  half-written index.
+- **Nothing to run.** One file per index, searched by any number of PHP workers. No server, no
+  daemon, no package dependencies: only PHP's SQLite and mbstring extensions.
+- **Results you can trust.** Totals are exact up to `totalHits` (1,000 by default) and facet counts
+  over up to 50,000 matches. Where a limit makes a result approximate, the result says so instead of
+  showing a smaller number. Rankings are tested against a brute-force reference, on the oldest
+  supported SQLite and the latest.
+- **Fast where a shop spends its time.** On tens of thousands of products, category pages with
+  facets and sorted listings take a few milliseconds, searches tens of milliseconds; on over a
+  million products searches stay within tens of milliseconds.
+- **Safe to operate.** Rebuilds, snapshots and installing an index built elsewhere switch to the new
+  file atomically, so readers never see a half-written index.
 
-## Features
-
-- **Search:** BM25 ranking with proximity, typo tolerance, search-as-you-type prefixes, quoted phrases,
-  `-word` and `-"phrase"` exclusions, matching strategies, synonyms, boolean queries with AND / OR / NOT
-  ([Searching](docs/searching.md))
-- **Filters and facets:** value, list and range filters, exclusions, nested `Filter::all()` / `any()` /
-  `not()`, facet counts and stats, counts that stay visible while a value is selected, facet value search
-  ([Filtering and facets](docs/filtering-and-facets.md))
-- **Sorting** on any number of fields, and `distinct` to show one hit per product group
-  ([Sorting](docs/sorting.md))
-- **Highlighting and excerpts**, with HTML-safe output when you ask for it ([Formatting](docs/formatting.md))
-- **Languages:** Chinese, Japanese, Korean and Thai split into n-grams automatically; optional
-  stemming with a stemmer class of your own, and stop words ([Language](docs/language.md))
-- **Indexing:** insert, update, upsert, delete and delete by filter; HTML stripped at index time; bulk
-  loads in bounded memory; an optional document store ([Indexing](docs/indexing.md))
-- **Operations:** atomic rebuilds, snapshots, installing a prebuilt file, reader/writer setups
-  ([Operations](docs/operations.md))
-- **Debugging:** `inspectQuery()` and per-hit ranking details show why a document matched and where it
-  ranked ([Debugging](docs/debugging.md))
+It covers what a site search needs: typo tolerance, search as you type, phrases, `-word`
+exclusions, synonyms and boolean queries; value, range and nested AND / OR / NOT filters with facet
+counts; sorting and `distinct`; highlighting and excerpts; Chinese, Japanese, Korean and Thai
+without setup, and your own stemmer.
 
 ## When to use something else
 
