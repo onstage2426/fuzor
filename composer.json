@@ -1,8 +1,8 @@
 {
     "name": "onstage2426/fuzor",
     "type": "library",
-    "description": "Full-text search for PHP in a single SQLite file: BM25 ranking with typo tolerance and search-as-you-type, filters, facets, sorting, highlighting, and CJK and Thai n-grams. No search server and no package dependencies.",
-    "keywords": ["full-text-search", "search", "sqlite", "bm25", "inverted-index", "fuzzy-search", "boolean-search", "facets", "faceted-search", "filters", "snippet", "highlighting", "multilingual", "search-as-you-type", "tokenizer"],
+    "description": "Full-text search for PHP in a single SQLite file: typo-tolerant BM25 ranking, search as you type, filters, facets and sorting. No search server, no package dependencies.",
+    "keywords": ["search", "full-text-search", "sqlite", "bm25", "typo-tolerance", "fuzzy-search", "search-as-you-type", "faceted-search", "filters", "highlighting", "site-search", "product-search", "cjk"],
     "homepage": "https://github.com/onstage2426/fuzor",
     "license": "MIT",
     "authors": [
@@ -14,7 +14,8 @@
     ],
     "support": {
         "issues": "https://github.com/onstage2426/fuzor/issues",
-        "source": "https://github.com/onstage2426/fuzor"
+        "source": "https://github.com/onstage2426/fuzor",
+        "docs": "https://onstage2426.github.io/fuzor/"
     },
     "require": {
         "php": ">=8.5",
