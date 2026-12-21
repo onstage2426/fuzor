@@ -52,7 +52,7 @@ $index->search('watch', new SearchOptions(filter: ['price' => FacetRange::betwee
 | `FacetRange::lt($lt)` | below `$lt` |
 
 `new FacetRange(gte:, lte:, gt:, lt:)` takes any combination. Ranges match values indexed as PHP
-`int` or `float`; a numeric string is a string.
+`int` or `float`, not numeric strings.
 
 ### Excluding values
 
@@ -74,9 +74,6 @@ new FacetExclude(FacetRange::max(0));               // hide free items
   removed by `new FacetExclude('sale')`, which listing every other tag cannot do.
 - A document without the field passes: it has nothing to exclude.
 - An empty list, or a declared field no document has yet, excludes nothing.
-
-A browse whose only filters are exclusions is counted from the excluded documents: its total and
-facet counts are exact at any index size, and its cost follows the number of excluded documents.
 
 ### Combining filters
 
@@ -200,12 +197,9 @@ exact even when the facet counts would be approximate. A field may not be in bot
 
 ### Exact and approximate counts
 
-Counts are exact when no filter or query applies, and when the only filters are exclusions.
-Otherwise they are counted over at most `Limits::$facetCountDocs` (50,000) matching documents; above
-that they cover the newest matches (highest IDs), and the field is listed in
-`$result->approximateFacets`. A value filter on a field that every document has exactly once is
-counted from the values it leaves out when those hold at most `facetCountDocs` documents, so
-`gender: ['Women', 'Men']` on a catalog with few children's products is exact too.
+Counts are exact without a filter or query, and with only exclusions. Otherwise they cover at most
+`Limits::$facetCountDocs` (50,000) matching documents; above that the newest matches are counted and
+the field is listed in `$result->approximateFacets` ([Concepts](concepts.md#exact-results-and-limits)).
 
 ## Facet value search
 
@@ -239,15 +233,7 @@ $result = $index->facetSearch(new FacetSearchQuery(
 ));
 ```
 
-| `FacetSearchQuery` | Default | Description |
-|---|---|---|
-| `facetName` | (required) | A field in `filterableAttributes` |
-| `facetQuery` | `''` | Start of a word of the value; empty lists every value |
-| `q` | `''` | Query whose documents are counted; every word is required |
-| `filter` | `[]` | Filter applied before counting, as in `SearchOptions` |
-| `limit` | `100` | Most values returned |
-| `sortFacetValuesBy` | `FacetOrder::Alpha` | `Alpha` or `Count` |
-
+`limit` (100) caps the values returned ([reference](reference.md#facetsearchquery-and-facetsearchresult)).
 The `FacetSearchResult` holds `facetHits` (`list<array{value: string, count: int}>`), `facetQuery`,
 `warnings` and `exhaustive`, which is `false` when the documents of `q` were cut at
 `Limits::$facetCountDocs`. A filter without `q` is always exact.

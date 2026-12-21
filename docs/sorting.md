@@ -24,12 +24,15 @@ The first spec decides, the next breaks its ties. A spec can also be written as 
 malformed string throws an `\InvalidArgumentException` when the `SearchOptions` is built; a field
 outside `sortableAttributes` throws a `QueryException` when the search runs, since only the index
 knows its schema. When the sort comes from a request parameter, map it to your own list of allowed
-specs, as in [Getting started](getting-started.md#4-the-search-page).
+specs, as in [Getting started](getting-started.md#3-the-search-page).
 
 In a search with a query, `sort` orders the documents within each words bucket and typo tier (see
 [Concepts](concepts.md#how-a-search-ranks)): a document matching every word still comes before a
 cheaper one matching fewer. Relevance breaks the ties of the sort fields, then the document ID.
 `searchBoolean()` breaks them by document ID.
+
+A sorted browse walks the sort field's index and stops when the page is full, so its cost follows
+the page, not the catalog ([Performance](performance.md#what-costs-what)).
 
 ### How values compare
 
@@ -71,13 +74,6 @@ $index = new Index('/path/to/products.db', schema: new SchemaConfig(sortableAttr
 $index->search('', new SearchOptions(sort: [Sort::asc('id')]));  // lowest ID first
 ```
 
-### Cost
-
-A sorted browse walks the sort field's index in order and stops when the page is full, so its cost
-follows the page, not the catalog: a deep page, or a price range sorted by price, takes about a
-millisecond or less. A sorted search sorts its matches, which is part
-of the search's own cost.
-
 **Compared with Meilisearch:** the same value order (numbers first, case-insensitive strings
 without accent folding, missing values last), and sort fields declared up front, the primary key
 included. Meilisearch's default rules also rank typo, proximity and attribute before `sort`;
@@ -111,5 +107,5 @@ number of groups alone:
 $groups = $index->search('shirt', new SearchOptions(limit: 0, distinct: 'brand'))->totalHits;
 ```
 
-Counting the groups means looking at every match, so a `distinct` request costs time in proportion
-to the number of matches: on tens of thousands of documents tens of milliseconds. Facet counts are not collapsed: they count documents.
+Facet counts are not collapsed: they count documents. Counting the groups looks at every match, so
+a `distinct` request costs time in proportion to the matches.

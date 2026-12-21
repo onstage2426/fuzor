@@ -17,7 +17,7 @@ $index = new Index('/path/to/products.db', schema: new SchemaConfig(
 | Argument | Effect |
 |---|---|
 | `schema:` | The schema of a new index (below). For an existing file it must be the stored schema, or a `QueryException` names what differs; change a schema with [`rebuild()`](operations.md#rebuilding). Lists of fields and stop words compare in any order, `searchableAttributes` in its order |
-| `config:` | Search settings for this connection: limits, typo tolerance, BM25, cache sizes ([Performance](performance.md#settings)) |
+| `config:` | Search settings for this connection: limits, typo tolerance, BM25, cache sizes ([reference](reference.md#config)) |
 | `readonly: true` | Open an existing index read-only; every write method throws an `IOException` |
 | `force: true` | Replace an existing index with an empty one. Processes that have the old file open keep reading it ([Operations](operations.md#index-files-and-versions)) |
 
@@ -25,19 +25,11 @@ The directory must exist. `Index::exists($path)` tells whether a Fuzor index is 
 
 ## Schema
 
-The schema is stored in the file when it is created and read back on every open. The index exposes
+The schema is stored in the file when it is created and read back on every open; the index exposes
 it as `$index->filterableAttributes`, `$index->sortableAttributes`, `$index->searchableAttributes`,
-`$index->stripHtml`, `$index->stopWords`, `$index->stemmer` and `$index->documentStoreEnabled`.
-
-| `SchemaConfig` | Default | Effect |
-|---|---|---|
-| `filterableAttributes` | `[]` | Fields usable in `filter`, `facets`, `facetStatsOnly`, `distinct` and `facetSearch()` |
-| `sortableAttributes` | `[]` | Fields usable in `sort` |
-| `searchableAttributes` | `null` | Fields matched by the query text; `null`: every field that is neither filterable nor sortable |
-| `store` | `true` | Store each document, so hits, `get()` and `stream()` return it |
-| `stripHtml` | `false` | Index the visible text of HTML values |
-| `stemmer` | `null` | Class implementing `Fuzor\Stemmer`; see [Language](language.md#stemming) |
-| `stopWords` | `[]` | Words left out of the index and of queries; see [Language](language.md#stop-words) |
+`$index->stripHtml`, `$index->stopWords`, `$index->stemmer` and `$index->documentStoreEnabled`. The
+[reference](reference.md#schemaconfig) lists every setting with its default; the field roles, values
+and HTML are below, stemming and stop words in [Language](language.md).
 
 ### Field roles
 
@@ -84,7 +76,7 @@ indexed, so tag names, attributes and entities never become words:
 - entities are decoded: `Fit &amp; Flare caf&eacute;` gives `fit`, `flare`, `café`.
 
 The stored document keeps the HTML, so hits return HTML; with `escapeFormatted`, `_formatted`
-shows the visible text ([Formatting](formatting.md#rendering-_formatted-as-html)).
+shows the visible text ([Formatting](formatting.md#safe-html)).
 
 To store and return text instead, convert the fields yourself with `HtmlText::toText()`, the same
 conversion, and leave `stripHtml` off. Keep the original in a stored-only field if you need it:
@@ -134,11 +126,9 @@ All documents are written in one transaction: if one is invalid (no `id`, an `id
 or already in the index), `insert()` throws and writes nothing. Insert many documents in one call,
 not one per call: a bulk insert is far faster.
 
-The documents are processed in chunks of `Config::$insertChunkSize` (2,000): each chunk is
-tokenized and written before the next is read, so with a generator memory follows the chunk, not
-the input: an `insert()` of HTML-rich documents from a generator stays at about 200 MB however
-many there are. Lower the chunk size under a tight `memory_limit`; larger chunks did not load
-faster.
+The documents are processed in chunks of `Config::$insertChunkSize` (2,000), each written before
+the next is read, so with a generator memory follows the chunk, not the input: about 200 MB for
+HTML-rich documents, however many there are. Lower the chunk size under a tight `memory_limit`.
 
 A `progress` callback is called after each document with the number done and the total, which is
 `0` for a generator, since it is not read ahead:
@@ -193,8 +183,7 @@ count, `get()` and `count()` once `delete()` returns.
 
 Its entries in the word index are only marked as deleted, and removed later in bulk, since
 rewriting them is the expensive part of a delete. Until then the word statistics that relevance
-uses still count the deleted documents, which can reorder close results slightly (with 10% of a
-catalog deleted, the first hit stayed the same and 97% of the top-20 sets were unchanged). They are
+uses still count the deleted documents, which can reorder close results slightly. They are
 removed:
 
 - by `delete()` itself, once deleted documents make up 10% of the index (that call takes longer);

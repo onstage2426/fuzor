@@ -64,7 +64,7 @@ API and may change in any release.
 | `hasMany(int ...$ids)` | `array<int, bool>` | Existence per ID |
 | `count()` | `int` | Number of documents; also `count($index)` |
 | `getSynonyms()` | `array<string, list<string>>` | Stored synonyms, source => targets |
-| `highlighter(string $open = '<mark>', string $close = '</mark>', bool $asYouType = true, bool $escape = false)` | `Highlighter` | Highlighter for text outside a search ([Formatting](formatting.md#standalone-use)) |
+| `highlighter(string $open = '<mark>', string $close = '</mark>', bool $asYouType = true, bool $escape = false)` | `Highlighter` | Highlighter for text outside a search ([Formatting](formatting.md#outside-a-search)) |
 | `snippeter(int $windowSize = 200, int $maxSnippets = 1, string $ellipsis = '…', bool $escape = false)` | `Snippeter` | Excerpts for text outside a search |
 
 ### Files
@@ -81,15 +81,18 @@ API and may change in any release.
 
 `final readonly class SchemaConfig`, passed as `schema:` when an index is created ([Indexing](indexing.md#schema)).
 
-| Property | Type | Default |
+| Property | Default | Description |
 |---|---|---|
-| `stemmer` | `?class-string<Stemmer>` | `null` |
-| `store` | `bool` | `true` |
-| `filterableAttributes` | `list<string>` | `[]` |
-| `sortableAttributes` | `list<string>` | `[]` |
-| `searchableAttributes` | `?list<string>` | `null` |
-| `stripHtml` | `bool` | `false` |
-| `stopWords` | `list<string>` | `[]` |
+| `filterableAttributes` | `[]` | `list<string>`: fields usable in `filter`, `facets`, `facetStatsOnly`, `distinct` and `facetSearch()` |
+| `sortableAttributes` | `[]` | `list<string>`: fields usable in `sort` |
+| `searchableAttributes` | `null` | `?list<string>`: fields matched by the query text, in this order; `null` every field that is neither filterable nor sortable |
+| `store` | `true` | Store each document, so hits, `get()` and `stream()` return it |
+| `stripHtml` | `false` | Index the visible text of HTML values ([Indexing](indexing.md#html)) |
+| `stemmer` | `null` | `?class-string<Stemmer>`, created again on every open ([Language](language.md#stemming)) |
+| `stopWords` | `[]` | `list<string>` of single words left out of the index and of queries ([Language](language.md#stop-words)) |
+
+A schema passed to an existing index must equal the stored one (field lists and stop words in any
+order, `searchableAttributes` in its order), or a `QueryException` names what differs.
 
 ## `SearchOptions`
 
@@ -113,11 +116,11 @@ checked against the schema when the search runs.
 | `distinctCount` | `1` | Hits kept per value |
 | `attributesToRetrieve` | `null` | Fields of each hit; `null` or `['*']` all, `[]` only the ID ([Performance](performance.md#returning-less-per-hit)) |
 | `attributesToHighlight` | `null` | Fields to highlight in `_formatted`; `['*']` for all ([Formatting](formatting.md)) |
-| `highlightPreTag` / `highlightPostTag` | `'<mark>'` / `'</mark>'` | Highlight tags |
+| `highlightPreTag` / `highlightPostTag` | `'<mark>'` / `'</mark>'` | Inserted around each match, as given |
 | `attributesToCrop` | `null` | Fields to crop to an excerpt in `_formatted`; `['*']` for all |
 | `cropLength` | `200` | Excerpt length in characters |
 | `cropMarker` | `'…'` | Marks where an excerpt was cut |
-| `escapeFormatted` | `false` | Make `_formatted` safe HTML |
+| `escapeFormatted` | `false` | Make `_formatted` safe HTML ([Formatting](formatting.md#safe-html)) |
 | `showRankingScoreDetails` | `false` | Add `_rankingScoreDetails` to each hit ([Debugging](debugging.md#why-a-hit-ranks-where-it-does)) |
 
 ## `SearchResult`
@@ -132,7 +135,7 @@ checked against the schema when the search runs.
 | `$totalHitsCapped` | `bool` | More matches than `Limits::$totalHits` |
 | `$facetDistribution` | `array<string, array<string\|int, int>>` | Value => count per field |
 | `$facetStats` | `array<string, array{min: float, max: float}>` | Lowest and highest number per field |
-| `$exhaustive` | `bool` | `false` when the page comes from capped candidates ([Searching](searching.md#when-a-result-is-approximate)) |
+| `$exhaustive` | `bool` | `false` when the page comes from capped candidates ([Concepts](concepts.md#exact-results-and-limits)) |
 | `$approximateFacets` | `list<string>` | Fields whose counts covered part of the matches |
 | `$warnings` | `list<string>` | One line per cap that was hit; wording not stable |
 | `$query` | `string` | The query as given |
@@ -158,12 +161,12 @@ checked against the schema when the search runs.
 
 | Property | Default | Description |
 |---|---|---|
-| `facetName` | (required) | A filterable field |
-| `facetQuery` | `''` | Start of a word of the value |
-| `q` | `''` | Query whose documents are counted |
-| `filter` | `[]` | As `SearchOptions::$filter` |
-| `limit` | `100` | Most values returned |
-| `sortFacetValuesBy` | `FacetOrder::Alpha` | Value order |
+| `facetName` | (required) | A field in `filterableAttributes` |
+| `facetQuery` | `''` | Start of a word of the value; empty lists every value |
+| `q` | `''` | Query whose documents are counted; every word is required |
+| `filter` | `[]` | Filter applied before counting, as `SearchOptions::$filter` |
+| `limit` | `100` | Most values returned, after ordering |
+| `sortFacetValuesBy` | `FacetOrder::Alpha` | `Alpha` or `Count` |
 
 `final class FacetSearchResult implements \Countable, \IteratorAggregate`, iterating over
 `facetHits`:
@@ -172,7 +175,7 @@ checked against the schema when the search runs.
 |---|---|
 | `$facetHits` | `list<array{value: string, count: int}>` |
 | `$facetQuery` | `string` |
-| `$exhaustive` | `bool` |
+| `$exhaustive` | `bool`: `false` when the documents of `q` were cut at `facetCountDocs` |
 | `$warnings` | `list<string>` |
 | `toArray()` / `toJSON(int $flags = 0)` | `array` / `string` |
 
@@ -188,33 +191,45 @@ See [Filtering and facets](filtering-and-facets.md).
 
 ## `Config`
 
-`final readonly class Config`, passed as `config:` on every open ([Performance](performance.md#settings)).
+`final readonly class Config`, passed as `config:` on every open; it applies to that connection.
 
 | Property | Default | Description |
 |---|---|---|
-| `limits` | `new Limits()` | Caps on the work of a search |
-| `typoTolerance` | `new TypoTolerance()` | When words may have typos |
-| `fuzzyPrefixLength` | `3` | Leading characters a typo may not change |
-| `fuzzyMaxExpansions` | `50` | Most indexed words a typo or a prefix expands to |
-| `k1` | `1.2` | BM25 term frequency saturation |
-| `b` | `0.75` | BM25 length normalisation (0–1) |
-| `proximityBoost` | `1.0` | Weight of words close together; `0` off |
+| `limits` | `new Limits()` | Caps on the work of a search (below) |
+| `typoTolerance` | `new TypoTolerance()` | When words may have typos (below) |
+| `fuzzyPrefixLength` | `3` | Characters at the start of a word a typo may not change; lower finds more typos and costs more |
+| `fuzzyMaxExpansions` | `50` | Most indexed words a typo (closest first, then most frequent) or a prefix (shortest first) expands to |
+| `fieldBoosts` | `[]` | `array<string, float>`: a word's frequency counts `Σ boost × hits` over its fields; fields not listed weigh `1.0`. Empty costs nothing |
+| `k1` | `1.2` | BM25 term frequency saturation: lower gives repeated words less advantage |
+| `b` | `0.75` | BM25 length normalisation: `0` ignores document length, `1` fully penalises long documents |
+| `proximityBoost` | `1.0` | Reward for query words close together; `0` turns proximity off |
 | `proxWindowSize` | `0` | Most documents the proximity boost is computed for; `0` as many as the page needs |
-| `fieldBoosts` | `[]` | `array<string, float>` weight per field |
-| `maxValuesPerFacet` | `100` | Most values per facet field; `0` all |
-| `insertChunkSize` | `2000` | Documents per step of a bulk write |
-| `bulkSynchronousOff` | `true` | Skip the sync to disk during bulk writes |
-| `busyTimeoutMs` | `5000` | Wait for another process's write, in ms |
-| `cacheSizeKb` | `65536` | SQLite page cache per connection |
-| `mmapSizeBytes` | `536870912` | Memory-mapped window |
+| `maxValuesPerFacet` | `100` | Most values per field in `facetDistribution`, cut after ordering; `0` all |
+| `insertChunkSize` | `2000` | Documents per step of a bulk write; memory follows it |
+| `bulkSynchronousOff` | `true` | Skip the sync to disk during bulk writes ([Indexing](indexing.md#durability-during-bulk-loads)) |
+| `busyTimeoutMs` | `5000` | How long a write waits for another process's write before throwing |
+| `cacheSizeKb` | `65536` | SQLite page cache per connection, in KB ([Operations](operations.md#memory-with-many-workers)) |
+| `mmapSizeBytes` | `536870912` | Memory-mapped window, shared between processes; `0` off |
 
-`final readonly class Limits`: `candidatesPerWord` (500), `facetCountDocs` (50,000), `totalHits`
-(1,000); presets `Limits::fast()` (the defaults) and `Limits::exact(int $totalHits = 1_000)`
-([Performance](performance.md#limits)).
+`final readonly class Limits` ([Concepts](concepts.md#exact-results-and-limits),
+[Performance](performance.md#limits)); presets `Limits::fast()` (the defaults) and
+`Limits::exact(int $totalHits = 1_000)`, which lifts the first two caps. Every value must be at least 1.
 
-`final readonly class TypoTolerance`: `enabled` (`true`), `minWordSizeForOneTypo` (5),
-`minWordSizeForTwoTypos` (9), `disableOnNumbers` (`false`), `disableOnWords` (`[]`)
-([Searching](searching.md#typo-tolerance)).
+| Property | Default | Description |
+|---|---|---|
+| `candidatesPerWord` | `500` | Documents each query word is ranked from when the page cannot be ranked in full |
+| `facetCountDocs` | `50000` | Most matching documents facet counts cover; above it the newest are counted |
+| `totalHits` | `1000` | Most documents a search reaches; `totalHits`, `offset` and `limit` stop here |
+
+`final readonly class TypoTolerance` ([Searching](searching.md#typo-tolerance)):
+
+| Property | Default | Description |
+|---|---|---|
+| `enabled` | `true` | `false`: words match exactly, or by prefix |
+| `minWordSizeForOneTypo` | `5` | Shortest query word, in characters, that may have one typo |
+| `minWordSizeForTwoTypos` | `9` | Shortest query word that may have two typos |
+| `disableOnNumbers` | `false` | Words containing a digit (SKUs, model numbers) match exactly |
+| `disableOnWords` | `[]` | Query words that always match exactly; case-insensitive |
 
 ## Enums
 
@@ -245,7 +260,7 @@ the same for all of Fuzor 2.x ([Language](language.md#writing-a-stemmer)).
 ## `Highlighter` and `Snippeter`
 
 Made by `Index::highlighter()` and `Index::snippeter()`, with the index's stemmer
-([Formatting](formatting.md#standalone-use)).
+([Formatting](formatting.md#outside-a-search)).
 
 | Method | Returns |
 |---|---|

@@ -1,12 +1,12 @@
 # Concepts
 
-The ideas the other pages build on: what goes into an index, how a search finds and orders
-documents, and when a result is exact.
+What goes into an index, how a search finds and orders documents, and when a result is exact.
+The other pages build on these.
 
 ## Documents and fields
 
 A document is a PHP array with a unique integer `id`. Its other fields are strings, numbers, bools,
-or arrays of them. Each field has one or more roles, set in the schema:
+or arrays of them. The schema gives each field one or more roles:
 
 | Role | Declared with | Used by |
 |---|---|---|
@@ -15,98 +15,112 @@ or arrays of them. Each field has one or more roles, set in the schema:
 | Sortable | `sortableAttributes` | `sort` |
 | Stored only | in no list, once `searchableAttributes` is set | returned with each hit |
 
-A field can be both searchable and filterable (a brand that should also match the search box);
-list it in both. Using a field in an option its role does not allow throws a `QueryException`
-that names the field, so a typo in a filter never silently matches everything.
+A field can have several roles (a brand that is filtered and also matched by the search box). Using
+a field in an option its role does not allow throws a `QueryException` naming the field, so a typo in
+a filter never silently matches everything.
 
-With the document store (the default), the whole document is stored as JSON and returned as the
-hit, so a search page needs no second query to your database.
+Numbers are numbers only as PHP `int` or `float`: ranges, `facetStats` and numeric sorting ignore a
+numeric string such as `'129'`.
+
+With the document store (the default), each document is stored as JSON and returned as the hit, so
+a search page needs no second query to your database.
 
 ## Schema and config
 
-Two objects configure an index:
-
 - **`SchemaConfig`** decides what is written to the file: the field roles, `stripHtml`, the
-  stemmer, stop words and the document store. It is stored in the file when the file is created,
-  and every later open reads it back. Passing the same schema on later opens is fine, so one line
-  can create and open the index; a different one throws a `QueryException` that names the
-  difference. To change it, `Index::rebuild()` the index with the new schema.
-- **`Config`** decides how this connection searches: the limits, BM25 and typo settings, field
-  boosts, SQLite cache sizes. It is passed on every open and may differ between processes.
-
-Per-request choices (filters, facets, sorting, paging, formatting) go in `SearchOptions`.
+  stemmer, stop words and the document store. It is stored when the file is created. Passing the
+  same schema on later opens just opens the file, so one line can create and open it; a different
+  schema throws a `QueryException` naming the difference. Change it with `Index::rebuild()`.
+- **`Config`** decides how this connection searches: limits, typo and BM25 settings, field boosts,
+  SQLite cache sizes. It is passed on every open and may differ between processes.
+- **`SearchOptions`** holds the choices of one request: filters, facets, sorting, paging,
+  formatting.
 
 ## Words
 
-Text is split into words at spaces and punctuation, and lowercased; letters, digits and the
-combining marks of scripts such as Hindi stay together, so `t-shirt` gives `t` and `shirt`, and
-`usb-c` gives `usb` and `c`. Accents are kept: `café` and `cafe` are different words. Chinese,
-Japanese, Korean and Thai, written without spaces, are split into overlapping character n-grams
-(see [Language](language.md)).
+Text is split into words at spaces and punctuation and lowercased; letters, digits and combining
+marks stay together, so `t-shirt` gives `t` and `shirt`. Accents are kept: `café` and `cafe` are
+different words. Chinese, Japanese, Korean and Thai are split into overlapping character n-grams
+([Language](language.md)).
 
 A query is split the same way. Its last word is matched as a prefix while it is typed (`asYouType`),
-and every word long enough also matches indexed words within its typo budget: one typo from five
-letters, two from nine. Synonyms add other words a query word matches. With a stemmer, both sides
-are reduced to stems first.
+and a word of five letters or more also matches indexed words within one typo, from nine letters
+two. Synonyms add other words a query word matches. With a stemmer, both sides are reduced to stems
+first.
 
 ## How a search ranks
 
-For a query of several words, documents are ranked by these rules, each one only deciding between
-documents the previous rules left tied:
+Each rule only decides between documents the rules before it left tied:
 
 1. **Words.** How many of the query's words a document contains, counted from the first word
-   (`matchingStrategy`, default `Last`): documents with all words come first, then those missing
-   the last word, and so on. A document that lacks the first word is not returned.
-2. **Typos.** Fewer typos first: a document matching "bluetoth" as written comes before one that
-   matches it as "bluetooth".
-3. **Sort.** The `sort` fields, when given (price, date).
-4. **Relevance.** BM25: a word counts for more when it is rare in the index and frequent in the
-   document, and less in long documents. Documents with the words close together, in the same field,
-   get a proximity boost. `Config::$fieldBoosts` makes some fields weigh more.
+   (`matchingStrategy`, default `Last`): documents with all words first, then those missing the last
+   word, and so on. A document without the first word is not returned.
+2. **Typos.** Fewer typos first.
+3. **Sort.** The `sort` fields, when given.
+4. **Relevance.** BM25: a word weighs more when it is rare in the index and frequent in the
+   document, less in long documents. Words close together in the same field get a proximity boost,
+   and `Config::$fieldBoosts` makes some fields weigh more.
+5. **Document ID**, ascending, so the order is always the same.
 
-Then the document ID decides, so the order is always the same. `showRankingScoreDetails` shows the
-values each hit was ranked by ([Debugging](debugging.md)).
+An empty query is a **browse**: every document that passes the filters, newest first (highest ID)
+or by `sort`. A category page is a browse with a filter.
 
-An empty query skips the text part entirely: a **browse** returns every document that passes the
-filters, newest first (highest ID) or by `sort`. A category page is a browse with a filter.
+`searchBoolean()` evaluates AND / OR / NOT instead and has no relevance score; it orders by `sort`,
+then document ID.
 
 ## Filters and facet counts
 
-A filter keeps the documents whose values match: one value, any of a list, a numeric range, or
-an exclusion, combined with AND across fields, or as any tree of AND / OR / NOT with `Filter`.
-Values match exactly, case included.
+A filter keeps the documents whose values match: a value, any of a list, a numeric range or an
+exclusion, combined with AND across fields, or any AND / OR / NOT tree with `Filter`. Values match
+exactly, case included.
 
-Facet counts (`facetDistribution`) give, per value of a field, the number of matching documents.
-A field that is filtered and counted in the same request is counted **without its own filter**,
-so a sidebar keeps showing the other brands while one is selected, with the number each would
-add. Every other field is counted over the filtered result. See
-[Filtering and facets](filtering-and-facets.md).
+Facet counts (`facetDistribution`) give the number of matching documents per value of a field. A
+field that is filtered and counted in the same request is counted **without its own filter**, so a
+sidebar keeps showing the other brands while one is selected. Every other field is counted over the
+filtered result. See [Filtering and facets](filtering-and-facets.md).
 
 ## Exact results and limits
 
-On a large index, a common word can match a large part of the catalog, and ranking every one of
-those documents for every keystroke would be slow. `Config::$limits` bounds that work:
+A common word can match most of a large catalog, and ranking every match on every keystroke would
+be slow. Three caps in `Config::$limits` bound that work, and a result always says when one of them
+cut something off:
 
-- **`candidatesPerWord`** (500): each query word is first read through its best documents. When
-  every document that could be on the page is among them, or few enough to read in full (up to
-  2,000), the page is the exact ranking. Otherwise the page comes from the best candidates and
-  `exhaustive` is `false`.
-- **`facetCountDocs`** (50,000): facet counts cover at most this many matching documents. Above
-  it they count the newest matches and the field is listed in `approximateFacets`.
-- **`totalHits`** (1,000): the total is counted exactly up to this number and pages stop there;
-  above it `totalHitsCapped` is `true` ("1,000+ results").
+| Cap (default) | Bounds | When it applies, the result has |
+|---|---|---|
+| `candidatesPerWord` (500) | The documents each query word is ranked from. The page is ranked exactly when the documents it can come from are few enough to rank in full; otherwise it comes from each word's best candidates | `exhaustive === false` |
+| `facetCountDocs` (50,000) | The matching documents facet counts cover. Above it, the newest matches (highest IDs) are counted | the field in `approximateFacets` |
+| `totalHits` (1,000) | How far a search reaches: `totalHits` stops here, and `offset` / `limit` are clamped to it | `totalHitsCapped === true` |
 
-Totals are counted over every match whatever the candidates were, so they are exact up to
-`totalHits`, and each page up to it is full. A result never hides a cut: `exhaustive`,
-`approximateFacets`, `totalHitsCapped` and `warnings` say what was approximate. `Limits::exact()`
-lifts the first two caps, at a cost that grows with the number of matches. Browsing is always
-exact. [Performance](performance.md#limits) has the details.
+A last word whose prefix matches more than `Config::$fuzzyMaxExpansions` (50) words is also cut,
+so `s` does not expand to every word starting with s; the result is then not exhaustive either.
+Each cap that was hit also adds a line to `warnings`, meant for logs.
+
+What stays exact:
+
+- **Totals** are counted over every match, up to `totalHits`, whatever the candidates were, also
+  with `distinct` and in `searchBoolean()`. Every page up to the total is full: pages past the
+  ranked candidates hold the other matches, newest first or by `sort`. Only the total of a cut
+  prefix is an estimate.
+- **Facet counts** of `search()` cover every match up to `facetCountDocs`. Counts without a filter
+  or query, or with only exclusions, are always exact. `searchBoolean()` counts its candidates.
+- **A browse** is exact at any size; only its filtered facet counts can reach `facetCountDocs`.
+
+`Limits::exact()` lifts the first two caps, at a cost that grows with the number of matches:
+fine for tens of thousands of documents, slow for broad queries on millions
+([Performance](performance.md#limits)).
 
 ## The index file
 
-An index is one SQLite file in WAL mode, plus its `-wal` and `-shm` files while it is open. Any
-number of PHP processes can search it at once while one writes; a write is visible to the next
-search in every process. `rebuild()`, `snapshotTo()` and `install()` write a new file next to it
-and switch to it atomically, so readers never see a half-written index. The path is then a
-symlink to the current version: back it up with a tool that follows links, and delete it with
-`Index::remove()`. See [Operations](operations.md).
+An index is one SQLite file in WAL mode, with `-wal` and `-shm` files next to it while it is open.
+Any number of PHP processes search it while one writes, and a write is visible to the next search
+in every process. `rebuild()`, `snapshotTo()` and `install()` write a new file and switch to it
+atomically, so readers never see a half-written index; the path is then a symlink to the current
+version. See [Operations](operations.md).
+
+## Not supported
+
+- Vector or semantic search, and geo filters or sorting.
+- Search across several machines: an index is a file on one server, copied with `snapshotTo()` or
+  `install()`.
+- Accent folding in search: `cafe` does not find `café`.
+- Highlighting of non-string fields, and multi-word synonyms.

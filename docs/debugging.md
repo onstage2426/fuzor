@@ -95,15 +95,15 @@ no `_rankingScore` or per-rule score between 0 and 1: Fuzor's relevance is BM25,
 
 ## What a limit cut off
 
-When a result looks incomplete, check its flags before anything else:
+When a result looks incomplete, check its flags first:
 
 ```php
 $result->exhaustive;         // false: the page comes from the best candidates
 $result->totalHitsCapped;    // true: more matches than Limits::$totalHits
-$result->approximateFacets;  // fields whose counts covered only part of the matches
+$result->approximateFacets;  // fields whose counts covered only the newest matches
 $result->warnings;           // one line per cap that was hit, for logs
 ```
 
-[Searching](searching.md#when-a-result-is-approximate) explains each, and
+[Concepts](concepts.md#exact-results-and-limits) explains each, and
 [Performance](performance.md#limits) the settings behind them. A stemmer whose `id()` changed since
 the index was built also adds a warning, until `rebuild()` ([Language](language.md#when-the-stems-change)).
