@@ -1,0 +1,15 @@
+{
+  "name": "fuzor-docs-site",
+  "private": true,
+  "type": "module",
+  "description": "Builds the documentation site from ../docs",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-llms": "^1.15.0"
+  }
+}
