@@ -200,12 +200,6 @@ final class Index implements \Countable
     private const int FIELD_HITS_SCAN_ROWS_PER_PAIR = 2;
 
     /**
-     * groupRowsOfDocs(): a (document, term) probe counted against reading one of the terms' rows
-     * in sequence (ecom: ~0.9 µs per probe, ~0.05 µs per row read).
-     */
-    private const int COMPLETE_PROBE_ROWS = 16;
-
-    /**
      * searchMatchesSql() with a quoted phrase, when the order is free: a positions row of the
      * phrase's rarest word (one probe per other word) counted against a document of the rarest
      * group (its doclist probes and the phrase probe over its positions). Ecom "blue jeans":
@@ -10251,13 +10245,9 @@ final class Index implements \Countable
             return [];
         }
         sort($docIds);
-        // Three shapes, by the pairs (documents × terms) against the terms' rows (Σ df):
-        // - driven from the documents, one probe per pair through doc_id_index, while the rows
-        //   number more than COMPLETE_PROBE_ROWS per pair: amazon "women" (134k documents)
-        //   completed for 87 documents 12.6 → 0.07 ms;
+        // Two shapes, by the pairs (documents × terms) against the terms' rows (Σ df):
         // - driven from the term list with the documents as an IN list: SQLite probes the
-        //   primary key per (term, document), ~0.45 µs a pair (ecom "black jean", 1,581
-        //   documents × 3 terms: 7.1 → 3.0 ms against the first shape);
+        //   primary key per (term, document), ~0.45 µs a pair;
         // - while the rows number at most PROBE_ROW_COST per pair, the terms' rows read in
         //   sequence from doclist_term_hitcount (term_id, hit_count, doc_id; `hit_count > 0`
         //   selects it, always true) and tested against the IN list, ~0.14 µs a row: the
@@ -10270,33 +10260,23 @@ final class Index implements \Countable
         $termIds = array_keys($terms);
         sort($termIds);
         $pairs = count($docIds) * count($terms);
-        $probe = $pairs * self::COMPLETE_PROBE_ROWS <= array_sum($terms);
-        $read  = array_sum($terms) <= $pairs * self::PROBE_ROW_COST;
-        $stmt  = match (true) {
-            $probe => $this->stmt(
-                'completeTermGroupProbe',
-                'SELECT d.term_id, d.doc_id, ' . self::bm25Sql('d', '?1', '?2', '?3') . '
-                   FROM json_each(?5) j
-                   CROSS JOIN doclist d ON d.doc_id = j.value AND d.term_id IN (SELECT value FROM json_each(?4))
-                   CROSS JOIN doc_lengths dl ON dl.doc_id = d.doc_id'
-            ),
-            $read => $this->stmt(
+        $stmt  = array_sum($terms) <= $pairs * self::PROBE_ROW_COST
+            ? $this->stmt(
                 'completeTermGroupRead',
                 'SELECT d.term_id, d.doc_id, ' . self::bm25Sql('d', '?1', '?2', '?3') . '
                    FROM json_each(?4) t
                    CROSS JOIN doclist d ON d.term_id = t.value AND d.hit_count > 0
                    CROSS JOIN doc_lengths dl ON dl.doc_id = d.doc_id
                   WHERE d.doc_id IN (SELECT value FROM json_each(?5))'
-            ),
-            default => $this->stmt(
+            )
+            : $this->stmt(
                 'completeTermGroup',
                 'SELECT d.term_id, d.doc_id, ' . self::bm25Sql('d', '?1', '?2', '?3') . '
                    FROM json_each(?4) t
                    CROSS JOIN doclist d ON d.term_id = t.value
                    CROSS JOIN doc_lengths dl ON dl.doc_id = d.doc_id
                   WHERE d.doc_id IN (SELECT value FROM json_each(?5))'
-            ),
-        };
+            );
         $stmt->execute([
             $group['idfK1p1'],
             $k1_1mb,
@@ -10306,8 +10286,8 @@ final class Index implements \Countable
         ]);
         /** @var list<array{0: int, 1: int, 2: float}> $rows */
         $rows = $stmt->fetchAll(PDO::FETCH_NUM);
-        if (!$probe && $rows !== []) {
-            // The probes' order (document, then term): a document's scores are summed in it.
+        if ($rows !== []) {
+            // Document, then term: a document's scores are summed in that order.
             array_multisort(array_column($rows, 1), SORT_ASC, array_column($rows, 0), SORT_ASC, $rows);
         }
         return $rows;
