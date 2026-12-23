@@ -7,7 +7,7 @@ namespace Fuzor;
 /**
  * Exclusion constraint for facet filtering.
  *
- * Wraps anything a positive filter value accepts — a value, a list of values, or a FacetRange —
+ * Wraps anything a positive filter value accepts (a value, a list of values, or a FacetRange)
  * and inverts it: a document passes when none of its values for the field matches. A document
  * that does not have the field at all passes, so "not excluded" holds for it.
  *

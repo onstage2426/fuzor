@@ -194,7 +194,7 @@ final class Tokenizer
     /**
      * Slide a window of $n codepoints across the lowercased $text.
      *
-     * Tokens shorter than $n (tail of string) are omitted — they would be incomplete
+     * Tokens shorter than $n (tail of string) are omitted: they would be incomplete
      * n-grams and degrade precision. When $includeUnigrams is true, each individual
      * codepoint is also emitted so single-character searches work.
      *

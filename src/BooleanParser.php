@@ -71,7 +71,7 @@ final class BooleanParser
      *
      * @param  string $operator Operator token.
      * @return int             Precedence level; 0 for unknown tokens.
-     * @infection-ignore-all MatchArmRemoval: removing any single arm preserves Shunting-Yard output —
+     * @infection-ignore-all MatchArmRemoval: removing any single arm preserves Shunting-Yard output:
      *   '|'→0 or default→-1/1 are both equivalent (proved in comments on the arms below)
      */
     private static function expressionPriority(string $operator): int
@@ -103,8 +103,8 @@ final class BooleanParser
      *   - a binary operator with nothing to its left, a repeated '~', and anything dangling
      *     at the end are dropped; parentheses are balanced.
      *
-     * So spacing never changes the meaning — "a|b", "a | b", "a or b", and "a  |  b" parse
-     * alike — and malformed input degrades to its well-formed part instead of collapsing to
+     * So spacing never changes the meaning ("a|b", "a | b", "a or b", and "a  |  b" parse
+     * alike), and malformed input degrades to its well-formed part instead of collapsing to
      * no results. The one binary operator kept in operand position is a '|' as the very
      * first token: callers prepend it as the OR identity (see toPostfix()).
      *
@@ -146,7 +146,7 @@ final class BooleanParser
                 }
                 self::dropDangling($tokens);
                 if (end($tokens) === '(') {
-                    array_pop($tokens); // "()" — an empty group contributes nothing
+                    array_pop($tokens); // "()": an empty group contributes nothing
                     $depth--;
                     $last          = end($tokens);
                     $expectOperand = in_array($last, [false, '|', '&', '~', '('], true);

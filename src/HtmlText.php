@@ -35,8 +35,8 @@ final class HtmlText
      * "&lt;b&gt;" survives as the literal text "<b>".
      *
      * The result is plain text, not HTML: escape it before rendering. Convert once, from the
-     * original HTML. The conversion is not idempotent — a second pass would remove that literal
-     * "<b>" as a tag — so never run it on text it produced, and do not combine a pre-converted
+     * original HTML. The conversion is not idempotent (a second pass would remove that literal
+     * "<b>" as a tag), so never run it on text it produced, and do not combine a pre-converted
      * field with SchemaConfig::$stripHtml, which converts again at index time.
      */
     public static function toText(string $html): string

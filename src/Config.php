@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Fuzor;
 
-/** Per-instance search tuning — set once at construction, applies to every query on the index. */
+/** Per-instance search tuning: set once at construction, applies to every query on the index. */
 final readonly class Config
 {
     public function __construct(
@@ -41,7 +41,7 @@ final readonly class Config
          * Maximum number of candidates to apply proximity ranking to, chosen by highest BM25 first.
          * 0 (default) means apply proximity to all candidates.
          * A positive value restores the original windowed behaviour and caps the proximity
-         * pass to that many docs — useful to bound CPU cost on very large result sets.
+         * pass to that many docs: useful to bound CPU cost on very large result sets.
          *
          * @infection-ignore-all: default value; mutations only affect the window size, not correctness
          */
@@ -66,7 +66,7 @@ final readonly class Config
         /**
          * When true (default), bulk loads (insertMany()/replaceMany(), and transitively
          * Index::rebuild()'s populate callback) run with PRAGMA synchronous=OFF for speed.
-         * A crash of the PHP process during a bulk load is safe — the transaction rolls
+         * A crash of the PHP process during a bulk load is safe: the transaction rolls
          * back cleanly. An OS crash or power loss during a bulk load is NOT safe under
          * synchronous=OFF and can corrupt the database file being written, not just roll
          * back the in-progress transaction. Set to false to keep synchronous=NORMAL during
@@ -79,7 +79,7 @@ final readonly class Config
          * SQLite page cache per connection, in kibibytes (PRAGMA cache_size, negative form).
          * This memory is private to each connection, so a fleet of N worker processes holding
          * an index open allocates it N times. Deployments running many workers against one
-         * read index can lower this and raise $mmapSizeBytes instead — memory-mapped pages are
+         * read index can lower this and raise $mmapSizeBytes instead: memory-mapped pages are
          * shared by the OS across every process reading the same file.
          * Not applied during bulk loads, which use their own 512 MB override.
          *

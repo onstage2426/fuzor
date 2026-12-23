@@ -9,7 +9,7 @@ namespace Fuzor;
  *
  * Matching is Unicode-aware and case-insensitive, following the same tokenisation
  * as the index. When $asYouType is true (the default) the last token is matched as
- * a word prefix — "merc" highlights the full word "Mercedes". Stemming is
+ * a word prefix: "merc" highlights the full word "Mercedes". Stemming is
  * intentionally not applied: raw query terms are highlighted, not their stems. Index terms
  * that matched in another way (a typo, a synonym) are passed to highlightMany() by the search.
  *
@@ -146,7 +146,7 @@ final readonly class Highlighter
 
         $parts = [];
 
-        // CJK/Thai tokens: plain substring match — word boundaries would block all matches
+        // CJK/Thai tokens: plain substring match, as word boundaries would block all matches
         // because every character in these scripts is \p{L}.
         if ($ngramAlts !== []) {
             /** @infection-ignore-all non-capturing group wrapper has no effect on match results; alternation works identically without it */

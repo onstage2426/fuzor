@@ -41,14 +41,14 @@ final readonly class SearchOptions
      * @param list<string>|null $attributesToRetrieve Document fields to include in each hit.
      *                                                Null (default) returns whole documents; ['*'] is
      *                                                equivalent. [] skips document hydration entirely and
-     *                                                returns ['id' => n] stubs — no store lookup, no JSON
+     *                                                returns ['id' => n] stubs: no store lookup, no JSON
      *                                                decode. A field list keeps only those top-level keys
      *                                                (plus 'id' and '_formatted', which are always kept).
      * @param bool $escapeFormatted When true, every '_formatted' value is safe HTML: stored text is
      *                              escaped, the highlight tags are inserted verbatim, and on a
      *                              stripHtml index the stored HTML is first converted to its visible
      *                              text. When false (default) '_formatted' is the stored text with
-     *                              tags inserted — only safe to render as HTML if that text is trusted.
+     *                              tags inserted: only safe to render as HTML if that text is trusted.
      * @param array<string, FacetOrder> $sortFacetValuesBy Value order per facet field in
      *                              $facetDistribution, applied before Config::$maxValuesPerFacet;
      *                              '*' sets the default for the others. Unlisted fields: Alpha (as in Meilisearch).

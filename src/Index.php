@@ -160,9 +160,8 @@ final class Index implements \Countable
 
     /**
      * Largest posting list a words bucket is computed exactly from (search(), exactBucketDocs()).
-     * The bucket's rarest word is read and the other words are looked up per document: ~0.4–1 µs
-     * per row of that word on 1.43M amazon products ("women cotton dress", rarest 25k: 28 ms,
-     * all 88 full matches). Above it the bucket comes from each word's candidatesPerWord best rows.
+     * The bucket's rarest word is read and the other words are looked up per document, so the cost
+     * follows that word's rows. Above it the bucket comes from each word's candidatesPerWord best rows.
      */
     private const int EXACT_BUCKET_MAX_DRIVER = 50_000;
 
@@ -175,15 +174,14 @@ final class Index implements \Countable
     /**
      * Most documents of one words bucket that are ranked exactly, as a multiple of
      * Limits::$candidatesPerWord (2,000 by default). A bucket up to that size is read whole and every
-     * member scored (BM25 needs each one's rows of every word; completeGroup() ~2–5 µs per
-     * document and word), and the first word is read whole when it is in at most that many
+     * member scored (BM25 needs each one's rows of every word, completeGroup() per document and
+     * word), and the first word is read whole when it is in at most that many
      * documents (bucket 1, one-word queries): the page is then the uncapped one. A larger bucket
      * scores the documents with the best term frequency of its rarest word (bestDriverDocs()) and
-     * ranks the rest after them,
-     * still in the bucket ("men shirt", 10k full matches: 143 ms scoring all), and the page comes
-     * from the candidates when they cover it (exhaustive false). Measured on the 45k ecom set,
-     * 300 queries against the uncapped ranking: pages identical 50% (no exact ranking) → 79% at
-     * 2× candidatesPerWord, 86% at 4×, 92% at 10×; plain search 7.1 → 12.3 / 13.7 / 16.4 ms.
+     * ranks the rest after them, still in the bucket (scoring every member of a bucket of
+     * thousands costs more than the rest of the search), and the page comes from the candidates
+     * when they cover it (exhaustive false). The multiple trades pages identical to the uncapped
+     * ranking against time: a larger one gains fewer pages per extra millisecond.
      */
     private const int EXACT_RANKED_DOCS_PER_MAX_DOCS = 4;
 
@@ -195,15 +193,16 @@ final class Index implements \Countable
 
     /**
      * fetchWeightedHits(): the terms' rows are read in sequence while they are at most this many
-     * per (term, document) pair asked for (a row ~0.5 µs, a primary-key seek ~1.1 µs).
+     * per (term, document) pair asked for (a row read in sequence costs about half a primary-key
+     * seek).
      */
     private const int FIELD_HITS_SCAN_ROWS_PER_PAIR = 2;
 
     /**
      * searchMatchesSql() with a quoted phrase, when the order is free: a positions row of the
      * phrase's rarest word (one probe per other word) counted against a document of the rarest
-     * group (its doclist probes and the phrase probe over its positions). Ecom "blue jeans":
-     * 7,960 rows 5.3 ms against 6,802 documents 15 ms (laptop).
+     * group (its doclist probes and the phrase probe over its positions): a document costs about
+     * three rows.
      */
     private const int PHRASE_DRIVER_ROWS = 3;
 
@@ -216,15 +215,15 @@ final class Index implements \Countable
 
     /**
      * matchDriver(): the same for a range, whose rows have to be counted to find out (a value
-     * list's are a lookup). The count stops at this share of the group's documents, 0.4% of
-     * the walk it can replace; at half of them it added 0.5 ms to walks that stop early.
+     * list's are a lookup). The count stops at this share of the group's documents, a small
+     * part of the walk it can replace; counting further added cost to walks that stop early.
      */
     private const int RANGE_DRIVER_GAIN = 8;
 
     /**
      * rankedSearch(): rows of the first word's read by score that cost as much as one row
-     * listed from a filter with its probes (100k documents: 0.22 against 2.4 µs; a value
-     * with a fifth of the word's documents 15.7 → 47 ms listed). With matchDriver()'s own
+     * listed from a filter with its probes (a listed row pays a probe per other condition). With
+     * matchDriver()'s own
      * factor a filter lists the matches from a sixteenth of the word's documents down.
      */
     private const int BY_SCORE_ROWS_PER_LISTED_ROW = 8;
@@ -249,7 +248,7 @@ final class Index implements \Countable
     /**
      * rangeRowCount(): a key with at most this many distinct values has its range summed from
      * its facet_counts rows; the same rows are the sample that decides for a larger key (read
-     * twice then: 2,000 sampled rows added 0.3 ms to a range on a 3,000-value key).
+     * twice then, so a larger sample costs every range on such a key).
      */
     private const int RANGE_COUNT_SAMPLE_VALUES = 256;
 
@@ -260,9 +259,9 @@ final class Index implements \Countable
     private const int FIRST_VALUES_MAX_BATCHES = 20;
 
     /**
-     * rangeRowCount(): a facet_numeric_index row costs about 0.026 us to count, a
-     * facet_counts_number row (one per value) 0.043 us to sum, so the row index wins while it
-     * reads fewer rows than this per value of the key.
+     * rangeRowCount(): a facet_numeric_index row costs about 0.6 of a facet_counts_number row
+     * (one per value) to sum, so the row index wins while it reads fewer rows than this per value
+     * of the key.
      */
     private const int RANGE_COUNT_ROWS_PER_VALUE = 2;
 
@@ -275,15 +274,15 @@ final class Index implements \Countable
 
     /**
      * loadFacetKeySets(): a value list's rows read in sequence per candidate read from doc_facets
-     * (ecom: ~0.13 µs per row, ~0.4 µs per candidate in the membership list either way, ~0.85 µs
-     * per candidate row read and tested).
+     * (a candidate's row read and tested costs several rows read in sequence; the membership list
+     * costs the same either way).
      */
     private const int KEY_SET_SCAN_ROWS = 3;
 
     /**
      * loadFacetKeySets(): candidates from which a range's rows are counted to see whether
-     * reading them all costs less than a probe per candidate (~0.8 µs each; the count itself
-     * took 0.2 to 0.6 ms next to up to 1,300 candidates).
+     * reading them all costs less than a probe per candidate (below it the count itself costs
+     * more than it saves).
      */
     private const int KEY_SET_RANGE_MIN_DOCS = 5_000;
 
@@ -309,8 +308,7 @@ final class Index implements \Countable
 
     /**
      * fetchSortValues() scans all rows of the key instead of seeking each document's when the
-     * documents number at least this share of the key's rows. Measured crossover on the 45k
-     * ecom set: ~0.4 (11k of 44k: seek 8.4 vs scan 12.6 ms; 22k: 17.5 vs 12.7 ms).
+     * documents number at least this share of the key's rows (the measured crossover).
      */
     private const float SORT_VALUE_SCAN_SHARE = 0.4;
 
@@ -331,9 +329,8 @@ final class Index implements \Countable
      * many index rows per matching document, and materialises the matches otherwise; the walk
      * also stops after that many rows and falls back, so a page costs at most about twice the
      * materialised one. The ratio is the cost of a materialised match over a walked row, which
-     * depends on the first probe: a single value is one seek into its adjacent primary key rows.
-     * Measured on 1.43M amazon products: materialised 0.57–0.95 µs per match; walked row 0.36–0.40
-     * µs with a single value first, 1.17–1.38 µs with a value list, a range or an exclusion.
+     * depends on the first probe: a single value is one seek into its adjacent primary key rows,
+     * a value list, a range or an exclusion costs about three times as much per walked row.
      */
     private const float SORTED_WALK_ROWS_PER_MATCH = 1.5;
 
@@ -347,8 +344,7 @@ final class Index implements \Countable
      * row at most STATS_WALK_MAX_ROWS). Matches spread over the value range stop the walk within
      * a few rows; when a walk runs out, the field is counted as a facet instead, so it costs at
      * most the facet plus the walk. Reading every match's value was no cheaper than the facet
-     * (a 7.7k-product shop, category of 1,170: 1.8 vs 1.6 ms) and much dearer when another facet
-     * reads the same documents (5.7 vs 0.3 ms).
+     * and much dearer when another facet reads the same documents.
      */
     private const int STATS_WALK_SHARE = 8;
 
@@ -361,8 +357,8 @@ final class Index implements \Countable
     /**
      * delete() purges the posting rows of every deleted document once deleted documents are this
      * share of all documents (live + deleted). Until then the per-term num_docs / num_hits keep
-     * counting them (BM25 only; measured on ecom with 10% deleted: first hit unchanged, 97% of
-     * top-20 sets unchanged).
+     * counting them (BM25 only; at this share the first hit stayed the same and nearly every
+     * top-20 set too).
      */
     private const float PURGE_RATIO = 0.1;
 
@@ -789,7 +785,7 @@ final class Index implements \Countable
      * they could clean up are swept first.
      *
      * Writes made to the index at $path while the rebuild runs are lost when the new file
-     * replaces it — including with no callback, which streams the store in batches. See
+     * replaces it, also with no callback, which streams the store in batches. See
      * "Writes during a rebuild" in docs/operations.md for patterns that combine live writes with
      * periodic rebuilds.
      *
@@ -800,11 +796,11 @@ final class Index implements \Countable
      * index's schema. When no existing index is present, null uses SchemaConfig defaults.
      *
      * An index of a schema revision this version does not open (written by 1.x, or by a newer
-     * version) is replaced like a missing one when $callback and $schema are given — the way to
+     * version) is replaced like a missing one when $callback and $schema are given: the way to
      * upgrade an index in place. Its synonyms are not carried over.
      *
      * @param  string            $path     Absolute or relative path to the index file to rebuild.
-     * @param  callable|null     $callback fn(Index $new): void — populate the new index here;
+     * @param  callable|null     $callback fn(Index $new): void, populates the new index;
      *                                     null streams from the existing document store.
      * @param  SchemaConfig|null $schema   Schema for the new index; null inherits from the existing index.
      * @return self               Open index pointing at the rebuilt file.
@@ -909,17 +905,17 @@ final class Index implements \Countable
      * Remove temp files left next to $path by a rebuild() or snapshotTo() that did not finish.
      *
      * Both methods build into {path}.tmp-{8 hex} (plus SQLite's -wal / -shm / -journal
-     * sidecars) and rename the result over $path. A process that is killed mid-build —
-     * max_execution_time, out of memory, a worker or container restart — never reaches its own
+     * sidecars) and rename the result over $path. A process that is killed mid-build
+     * (max_execution_time, out of memory, a worker or container restart) never reaches its own
      * cleanup, so its files stay behind. rebuild() and snapshotTo() call this with the default
      * age before they start; call it from your own tooling to clean up or list leftovers.
      *
      * The files of one temp name are deleted together, and only when both hold:
      *
-     * - no process holds the name's .lock file — rebuild() and snapshotTo() keep an flock() on
+     * - no process holds the name's .lock file: rebuild() and snapshotTo() keep an flock() on
      *   it for their whole run and the OS releases it when a process dies, so a build that is
      *   still running is never touched, however long it takes;
-     * - the newest of its files is at least $minAgeSeconds old — this covers leftovers from
+     * - the newest of its files is at least $minAgeSeconds old: this covers leftovers from
      *   before 1.6.0, which have no lock file, and the instant between a builder creating its
      *   lock file and locking it.
      *
@@ -1161,7 +1157,7 @@ final class Index implements \Countable
      * Uses VACUUM INTO to copy the current state to a uniquely-named temp file on the
      * same filesystem, then publishes it as {path}.v-{8 hex} and atomically swaps the
      * symlink at $path to it (see publishVersion()). Concurrent readers of the old file
-     * are unaffected — they keep reading it until they reopen.
+     * are unaffected: they keep reading it until they reopen.
      *
      * Safe to call while writes are in progress on this index: VACUUM INTO reads a
      * consistent snapshot under a shared read transaction; WAL mode ensures writers
@@ -1313,16 +1309,16 @@ final class Index implements \Countable
      * are starving the checkpointer.
      *
      * Modes (SQLite semantics):
-     * - `PASSIVE`  — checkpoint what it can without blocking; never waits on readers.
-     * - `FULL`     — wait for readers, then checkpoint the entire WAL.
-     * - `RESTART`  — FULL, then ensure the next writer restarts the WAL from the beginning.
-     * - `TRUNCATE` — RESTART, then truncate the -wal file to zero bytes (default).
+     * - `PASSIVE`: checkpoint what it can without blocking; never waits on readers.
+     * - `FULL`: wait for readers, then checkpoint the entire WAL.
+     * - `RESTART`: FULL, then ensure the next writer restarts the WAL from the beginning.
+     * - `TRUNCATE`: RESTART, then truncate the -wal file to zero bytes (default).
      *
      * @param  string $mode One of PASSIVE, FULL, RESTART, TRUNCATE (case-insensitive).
      * @return array{busy: int, log: int, checkpointed: int} `busy` is 1 when the checkpoint
      *         could not complete because of concurrent activity, `log` the WAL size in pages,
      *         `checkpointed` how many of those pages were written back. Note that a successful
-     *         TRUNCATE leaves an empty WAL and so reports `log` and `checkpointed` as 0 — use
+     *         TRUNCATE leaves an empty WAL and so reports `log` and `checkpointed` as 0: use
      *         PASSIVE when you want to observe the actual page counts.
      * @throws \InvalidArgumentException If $mode is not one of the four supported modes.
      * @throws IOException If this index was opened read-only.
@@ -1831,7 +1827,7 @@ final class Index implements \Countable
      * swapping the symlink at the index path (publishVersion()). An already-open connection
      * keeps reading the old inode and would never see the new data (and keeps the old file's
      * disk space allocated). This method compares the path's device/inode against the values
-     * captured at open and reopens the connection — same mode, fresh caches — when they differ.
+     * captured at open and reopens the connection (same mode, fresh caches) when they differ.
      *
      * Intended for long-lived instances in worker-mode runtimes, called once per
      * request: the unchanged case costs a single stat() and keeps all caches warm.
@@ -1892,10 +1888,10 @@ final class Index implements \Countable
      * Detect commits made by other connections and drop the caches they invalidate.
      *
      * PRAGMA data_version is a per-connection counter that changes only when a different
-     * connection commits to the database file — this connection's own writes never change
+     * connection commits to the database file: this connection's own writes never change
      * its value. Without this check, a long-lived instance (worker-mode runtimes, or a
      * reader sharing the file with a separate writer process) would serve stale document
-     * stats, wordlist rows, synonyms, and — after external deletes prune terms — dead
+     * stats, wordlist rows, synonyms, and (after external deletes prune terms) dead
      * term IDs, indefinitely.
      *
      * Called at the entry of every cache-consuming read path, and from wrapInTransaction()
@@ -2157,7 +2153,7 @@ final class Index implements \Countable
 
     /**
      * Check one chunk of an insert: every document has an 'id', no ID repeats inside the chunk,
-     * and (with $checkIndex) none exists in the index yet — which, inside the insert's
+     * and (with $checkIndex) none exists in the index yet, which, inside the insert's
      * transaction, includes the IDs of its earlier chunks.
      *
      * @param  list<array<string, mixed>> $chunk
@@ -2342,7 +2338,7 @@ final class Index implements \Countable
                 }
 
                 // Only truly new documents change the document count.
-                /** @infection-ignore-all NotIdentical: diverges only when docDelta≠0 and lengthDelta=0, which requires new docs with zero tokens — impossible in practice */
+                /** @infection-ignore-all NotIdentical: diverges only when docDelta≠0 and lengthDelta=0, which requires new docs with zero tokens, impossible in practice */
                 if ($docDelta !== 0 || $lengthDelta !== 0) {
                     $this->adjustStats($docDelta, $lengthDelta);
                 }
@@ -2449,7 +2445,7 @@ final class Index implements \Countable
     public function delete(int ...$ids): void
     {
         $this->assertWritable();
-        /** @infection-ignore-all ReturnRemoval: empty $ids finds no lengths and returns inside the transaction — identical result */
+        /** @infection-ignore-all ReturnRemoval: empty $ids finds no lengths and returns inside the transaction, an identical result */
         if ($ids === []) {
             return;
         }
@@ -2462,8 +2458,8 @@ final class Index implements \Countable
     /**
      * Remove every document that matches $filter, as delete() does, and return how many.
      *
-     * $filter has the shape and meaning of SearchOptions::$filter — values, lists, FacetRange,
-     * FacetExclude, all combined with AND — and names filterable fields only. Matching and
+     * $filter has the shape and meaning of SearchOptions::$filter (values, lists, FacetRange,
+     * FacetExclude, all combined with AND) and names filterable fields only. Matching and
      * deletion happen in one transaction.
      *
      * @param  array<string, FacetExclude|FacetRange|list<string|int|float>|string|int|float>|Filter $filter
@@ -2621,7 +2617,7 @@ final class Index implements \Countable
      *
      * @param  list<list<string>>          $equivalences Groups where each term finds all others.
      * @param  array<string, list<string>> $oneWay       Source → list of targets (one direction only).
-     * @return list<string> Raw (un-normalized) terms that were skipped — typically because they
+     * @return list<string> Raw (un-normalized) terms that were skipped, typically because they
      *                       contain more than one word.
      */
     public function setSynonyms(array $equivalences = [], array $oneWay = []): array
@@ -2701,7 +2697,7 @@ final class Index implements \Countable
     /**
      * Return all configured synonyms as a flat source → targets map.
      *
-     * Keys and values are in their normalized (stemmed) form — the same form used
+     * Keys and values are in their normalized (stemmed) form, the same form used
      * for lookup at query time.  Equivalences appear as entries in both directions.
      *
      * @return array<string, list<string>>
@@ -3122,9 +3118,9 @@ final class Index implements \Countable
         // These two BM25 denominator constants do not depend on per-keyword IDF; hoist
         // them outside the loop to avoid recomputing on every keyword iteration.
         /** @infection-ignore-all Multiplication: k1_1mb is a pre-loop constant; mutating it uniformly shifts all docs' denominators, preserving relative BM25 ranking for any single-term query */
-        $k1_1mb    = $k1 * (1.0 - $b);   // k1 * (1 - b)    — denominator constant
+        $k1_1mb    = $k1 * (1.0 - $b);   // k1 * (1 - b): denominator constant
         /** @infection-ignore-all Multiplication|Division: k1b_avgdl is the length-normalisation scale; mutations change score magnitudes but preserve relative ordering for uniform-term-frequency distributions */
-        $k1b_avgdl = $k1 * $b / $avgdl;  // k1 * b / avgdl  — length-norm scale
+        $k1b_avgdl = $k1 * $b / $avgdl;  // k1 * b / avgdl: length-norm scale
 
         /** @var list<list<int>> $termGroups  keyword_index → matched term IDs, for proximity ranking */
         $termGroups = [];
@@ -3182,8 +3178,7 @@ final class Index implements \Countable
         // The first word's best rows by score are read over all its rows, then filtered. When a
         // filter holds far fewer documents than the word (matchDriver()), the matches are
         // listed from it and their rows ranked instead: a read of the filter's size, and the
-        // rows kept are the best of the documents that pass (500k documents, a word in 185k
-        // and a value in 174: 42 → 0.5 ms).
+        // rows kept are the best of the documents that pass.
         // A listed row costs about ten rows of the sorted read (BY_SCORE_ROWS_PER_LISTED_ROW).
         $within = function (int $g) use (&$groups, $phraseGroups, $negations, $filter): ?array {
             $group      = $groups[$g];
@@ -3257,8 +3252,8 @@ final class Index implements \Countable
         // are kept, so a second pass only looks up the documents added since.
         //
         // The candidates are each fetched group's candidatesPerWord best rows. When every word is common
-        // those can hold too few full matches ("women cotton dress" on 1.43M products: 1 of 88
-        // found), so after the first pass the top buckets are read exactly where they fall short
+        // those can hold too few full matches (on a large index, one of 88), so after the first
+        // pass the top buckets are read exactly where they fall short
         // (exactBucketDocs(): the documents containing the first k groups, for k = all groups
         // downwards, while the bucket's rarest word is at most EXACT_BUCKET_MAX_DRIVER documents),
         // and the walk runs again. The candidates are the best rows by hit count, not by BM25 (a
@@ -3384,8 +3379,7 @@ final class Index implements \Countable
                 // Every term of each word, typo derivations included: a document that contains a
                 // word only through a typo is in the bucket too (it ranks after the exact matches by
                 // the typo rule). Reading only each word's own terms left those documents out of
-                // a bucket counted as exact (MatchingStrategy::All: "classic slip grey" 33 of 39).
-                // Cost: ecom with a filter +11%; amazon "black women dress" 70 → 276 ms.
+                // a bucket counted as exact (MatchingStrategy::All found 33 of 39 full matches).
                 $members = array_map(fn(int $g): array => $groups[$g], array_slice($order, 0, $k));
                 $hits    = in_array([], array_column($members, 'termIds'), true)
                     ? []   // an unknown word: no document contains all k groups
@@ -3401,8 +3395,8 @@ final class Index implements \Countable
                 }
                 // A member that fails a quoted phrase is filtered out later anyway: leave it out
                 // before the $scoredDocs cut, or it takes the place of a phrase match that would
-                // then rank unscored ("blue jeans" on the 45k ecom set: 2,245 members, 486 pass;
-                // all of them scored, 20.6 → 13.7 ms). The phrase results are kept in $phraseOk.
+                // then rank unscored (and scoring only the passing members is cheaper too). The
+                // phrase results are kept in $phraseOk.
                 if ($phraseGroups !== [] && $hits !== []) {
                     $passing($hits);
                     $hits = array_intersect_key($hits, array_filter($phraseOk));
@@ -3431,9 +3425,9 @@ final class Index implements \Countable
             // Bucket 1 reaches the page (or, with filters, negations or distinct, may): its best
             // documents are the first word's best rows by BM25 score, not the candidatesPerWord rows with
             // the most hits fetched above. Read every row of the word in score order (one SQL
-            // sort: ecom "men", 21.8k documents, 5 ms) and keep the candidatesPerWord best; a document of
-            // bucket 1 not among them scores below all of them. Not with sort fields, which order
-            // the bucket by value (the score rows did not change those pages, +29%).
+            // sort) and keep the candidatesPerWord best; a document of bucket 1 not among them
+            // scores below all of them. Not with sort fields, which order the bucket by value (the
+            // score rows did not change those pages, at a cost).
             $first = $order[0];
             if (
                 $minBucket === 1 && $sortSpecs === [] && $groups[$first]['truncated']
@@ -3691,8 +3685,8 @@ final class Index implements \Countable
             // A page that reaches past the candidates lists the newest matches anyway (below):
             // as many as it can show and one more, or up to the cap when the statement reads
             // every match before its first row. Fewer rows than asked are all the matches, so
-            // their number is the total and nothing is counted (100k documents, a word with a
-            // group of filters and 32 matches: count 19.6 ms + list 19.1 ms, one read).
+            // their number is the total and nothing is counted (one read of the matches instead
+            // of two).
             $shown = $sortSpecs !== [] ? $cap : min($offset + $limit, $cap);
             if ($counted === null && $limit > 0 && ($sortSpecs !== [] || $shown > $total)) {
                 $asked   = $shown + 1;
@@ -4321,7 +4315,7 @@ final class Index implements \Countable
      * to documents that optionally match an FTS query and/or facet filters. Results are
      * ordered by count descending.
      *
-     * Typical use: autocomplete a filter dropdown — given the partial text the user has typed
+     * Typical use: autocomplete a filter dropdown. Given the partial text the user has typed
      * into a facet search box, return the matching values and how many documents each has.
      *
      * @param FacetSearchQuery $query  Query parameters; only $facetName is required.
@@ -4399,8 +4393,7 @@ final class Index implements \Countable
             // Exclusions that exclude nothing are dropped, which can leave no condition at all.
             $conditions = $this->orderBySelectivity([...$this->filterConditions($query->filter), ...$negations]);
             if ($conditions !== [] && self::isExclusionOnly($conditions)) {
-                // Scan the key and skip the excluded documents rather than probe every kept one:
-                // 13–21 ms instead of 58–103 ms for brandName on the 45k ecom set.
+                // Scan the key and skip the excluded documents rather than probe every kept one.
                 $excludedSql = $this->excludedDocsSql($conditions);
             } elseif ($conditions !== []) {
                 $match = $this->matchingDocsSql($conditions);
@@ -4417,8 +4410,7 @@ final class Index implements \Countable
         // A restricted count is driven from the matching documents: one doc_facets row per
         // document, counted in PHP, instead of scanning every row of the key and testing
         // membership (SQL would also group and order joined rows through two temporary B-trees).
-        // On 1.43M amazon products, "black" (50k candidates) by category: 76 ms joined over
-        // facet_values, 49 ms from doc_facets. Without a restriction the key's counts are read,
+        // Without a restriction the key's counts are read,
         // and with only exclusions its rows are scanned skipping the excluded documents.
         $facetQuery = $query->facetQuery;
         $byCount    = $query->sortFacetValuesBy === FacetOrder::Count;
@@ -4476,7 +4468,7 @@ final class Index implements \Countable
     }
 
     /**
-     * Browse all documents with no FTS scoring — used when $phrase is empty.
+     * Browse all documents with no FTS scoring: used when $phrase is empty.
      *
      * Fast path (no filter / sort / facets / distinct): totalHits from the info cache,
      * page fetched with a single PK scan. Default order is doc_id DESC (insertion order,
@@ -4598,9 +4590,8 @@ final class Index implements \Countable
             default                                    => $this->countBrowseDocs($conditions, $match),
         };
         // Probe along the walk when matches are dense; materialise the filter when they are sparse.
-        // Measured on the 45k ecom set: at 13% of the index a probed page takes 0.2 ms against
-        // 6.4 ms materialised, at 5% the order flips (0.5 ms vs 5 ms — matches cluster by
-        // insertion order, so the walk runs long). The crossover sits near 10%. A sorted page
+        // The measured crossover sits near 10% of the index: below it the walk runs long, since
+        // matches cluster by insertion order. A sorted page
         // decides by its own walk length instead (browseSortedPage()).
         $probe = $total * 10 >= $totalDocuments;
 
@@ -4695,8 +4686,7 @@ final class Index implements \Countable
      *
      * Counting through the excluded documents costs per excluded document (as counting the
      * listed ones would), so the other values may hold at most facetCountDocs rows: the work
-     * stays within what the capped count of the listed values costs. Measured on the 45k ecom
-     * set, gender Women or Men (40.8k docs, 3.6k others), six facets: 9.9 ms exact.
+     * stays within what the capped count of the listed values costs.
      *
      * @param  list<FacetCondition> $conditions From facetFilterConditions().
      * @return list<FacetCondition>
@@ -4771,10 +4761,9 @@ final class Index implements \Countable
      * its matches, or null when the count and the page are better read apart.
      *
      * Few matches (under a tenth of the index, see browse()) make the page list them all, as
-     * the count just did: both then cost the filter once each (100k documents, two ranges
-     * and an exclusion, 2,546 matches: 31.6 + 33.4 ms; counted in the same statement 32.3
-     * ms). With more matches the page is a short walk and the count alone is cheaper (500k
-     * documents, 158k matches: 207 against 275 ms), so this applies only while the matches
+     * the count just did: both then cost the filter once each, one statement costs it once.
+     * With more matches the page is a short walk and the count alone is cheaper, so this
+     * applies only while the matches
      * expected, the conditions taken as independent, stay under that tenth. Not where
      * countBrowseDocs() has a cheaper count than reading the matches.
      *
@@ -4841,8 +4830,7 @@ final class Index implements \Countable
      * That query probes the exclusions once per document of the driving condition. When the
      * exclusions select fewer rows than the driver, the count is taken as a difference instead:
      * the documents matching the positive conditions minus those of them that an exclusion
-     * removes, driven from the excluded rows. Measured on the 45k ecom set, gender Men without
-     * usage Sports (22k against 4k rows): 17 ms probed, 2.1 ms as a difference.
+     * removes, driven from the excluded rows.
      *
      * @param non-empty-list<FacetCondition>   $conditions From orderBySelectivity(): positives first.
      * @param array{0: string, 1: list<mixed>} $match      matchingDocsSql($conditions).
@@ -4898,8 +4886,8 @@ final class Index implements \Countable
     /**
      * Count the documents an exclusion-only filter removes; the browse total is the rest.
      *
-     * Counting the kept documents directly probes every document in the index (~31 ms on the
-     * 45k ecom set); the excluded ones sit in one index range per condition (0.06–1.7 ms).
+     * Counting the kept documents directly probes every document in the index; the excluded
+     * ones sit in one index range per condition.
      *
      * With $among, only excluded documents that also satisfy those (positive) conditions count;
      * they are probed per excluded document (see countBrowseDocs()).
@@ -5226,10 +5214,8 @@ final class Index implements \Countable
         }
         // The SQL paths probe from the most selective condition. The reads pay when facet groups
         // share them; without facets (total and page only) while the rows read stay within
-        // CLASS_ROWS_PER_DRIVER_ROW of that condition's (amazon category 28.6k + best sellers:
-        // 0.2 ms probed, 4.2 ms read), and with one group needing a positive condition within
-        // half that (a 7.7k-product shop, a small category + hidden products: 2.6 ms probed, 2.9 ms
-        // read).
+        // CLASS_ROWS_PER_DRIVER_ROW of that condition's, and with one group needing a positive
+        // condition within half that.
         $positiveRows = [
             ...array_map(fn(int $i): int => $rows[$i], array_filter($top, fn(int $i): bool => !$leaves[$i]['exclude'])),
             ...$groupRows,
@@ -5249,8 +5235,7 @@ final class Index implements \Countable
         }
         // Positive conditions every group requires bound what any group can count: a condition
         // with many more rows than the smallest of them is read mostly for nothing, where the SQL
-        // paths probe it from that one, at half the budget below (ecom "casual shirt" with gender
-        // Women or Men: 9.2k documents against 40.8k rows, 37.7 ms probed, 41.6 ms read).
+        // paths probe it from that one, at half the budget below.
         $removed = 0;
         foreach ($groups as $id => $group) {
             if ($group['keys'] !== [] || $id === 'common') {
@@ -5585,7 +5570,7 @@ final class Index implements \Countable
      * With no filter to apply, a key is counted exactly over the whole index by one sequential
      * scan of its primary-key range, and with only exclusions to apply, exactly as that minus the
      * excluded documents. Otherwise counting costs one lookup per matching document and key, so
-     * — as in search() — it runs over at most Limits::$facetCountDocs matching documents and
+     * (as in search()) it runs over at most Limits::$facetCountDocs matching documents and
      * is approximate beyond that.
      *
      * @param  list<string>         $facetKeys
@@ -5713,8 +5698,7 @@ final class Index implements \Countable
         }
         $cap = $this->config->limits->facetCountDocs;
         // Excluded value lists are checked on each document's doc_facets row, which the count
-        // reads anyway, instead of a NOT EXISTS probe per document (a 100k catalogue, category
-        // counted over a price range minus 6.8k hidden products: 47.7k documents, 121 -> 82 ms).
+        // reads anyway, instead of a NOT EXISTS probe per document.
         // When that stream reaches the cap, the newest documents are counted (countedDocsSql()),
         // as on every path: counted again that way.
         $excluded = [];
@@ -5730,8 +5714,7 @@ final class Index implements \Countable
         }
         // That second read costs more than the checks save, so the stream is only taken when
         // it is expected to stay under the cap: the driver's rows less the excluded values'
-        // share of all documents (500k documents, 230k driver rows, a value on 73% excluded:
-        // 62k expected, 205 ms probed against 353 ms read twice).
+        // share of all documents.
         if ($excluded !== [] && $probed !== [] && !$probed[0]['exclude']) {
             $documents = max(1, (int) ($this->getInfoValues(['total_documents'])['total_documents'] ?? 0));
             $removed   = 0;
@@ -5921,8 +5904,7 @@ final class Index implements \Countable
         }
         // A range's rows come in the order of its index: by value, then document. That order
         // is kept (explicitly, so no plan can change it): the walk stops at the cap, where
-        // any document order has to read the whole range (500k documents, a range over half
-        // of them: 46 ms against 136). On a multi-valued key a document has no single place
+        // any document order has to read the whole range. On a multi-valued key a document has no single place
         // in that order, so those take the document order below.
         if (isset($driver['range']) && !$driver['multiRow']) {
             return ["{$match[0]} ORDER BY md.num_value, md.doc_id", $match[1], true];
@@ -5954,7 +5936,7 @@ final class Index implements \Countable
         /** @var list<int> $ids */
         $ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
         if (!$counted[2] && count($ids) > $cap) {
-            // PHP's sort of the IDs, not SQLite's of the rows (250k rows: 111 against 172 ms).
+            // PHP's sort of the IDs is cheaper than SQLite's of the rows.
             rsort($ids);
         }
         return $this->capDocIds($ids, $cap, $capped);
@@ -6064,8 +6046,8 @@ final class Index implements \Countable
      * With SearchOptions::$escapeFormatted every value is safe HTML. Both steps run on plain
      * text and escaping happens exactly once at the end: the highlighter escapes the pieces
      * around its tags, and a field that is only cropped is escaped as a whole. On a stripHtml
-     * index the stored HTML is converted to its visible text first — the same conversion used
-     * for indexing — so markup is neither shown as escaped tags nor cut in half by cropping.
+     * index the stored HTML is converted to its visible text first (the same conversion used
+     * for indexing), so markup is neither shown as escaped tags nor cut in half by cropping.
      *
      * @param  array<int, array<string, mixed>> $documents
      * @return array<int, array<string, mixed>>
@@ -6114,7 +6096,7 @@ final class Index implements \Countable
                 $formatted = $snippeter->snippetMany($phrase, $fields, $terms);
             }
 
-            // Highlight — applied to the cropped version when both target the same field.
+            // Highlight: applied to the cropped version when both target the same field.
             if ($highlighter !== null) {
                 $fields = $highlightFields === ['*']
                     ? $stringFields
@@ -6148,10 +6130,8 @@ final class Index implements \Countable
      * The $count members of a words bucket above $scoredDocs that are scored, as a set: those with
      * the best BM25 term frequency of the bucket's rarest word, hits / (k1 · (1 − b + b · dl /
      * avgdl) + hits) (its BM25 without the IDF, the same for every member), newest first among
-     * equals. The raw hit count it replaced favoured long documents, which BM25 ranks low: on
-     * the 45k ecom set (300 searches) pages equal to the uncapped ranking 93 → 97%, page 10
-     * 85 → 89%, distinct 79 → 84%, at the same average time (one doc_lengths read of the bucket,
-     * ~0.4 µs a member).
+     * equals. The raw hit count it replaced favoured long documents, which BM25 ranks low; this
+     * gives more pages equal to the uncapped ranking for one doc_lengths read of the bucket.
      *
      * @param  array<int, int> $hits doc → hits of the rarest word, by ascending doc ID.
      * @return array<int, int>
@@ -6306,11 +6286,10 @@ final class Index implements \Countable
      *
      * Rewriting every row of a changed document costs pages in each B-tree its terms touch;
      * an edit usually changes a few terms of one field, and each field has its own position
-     * slot (tokenizeDocumentFields()). Measured on the 45k ecom set, one word appended to the
-     * title of 200 documents: 9,541 WAL pages rewritten, 2,888 with only the changes (780 →
-     * 278 ms). A document where more of its terms change than stay is rewritten whole (one
-     * delete by document, then every new row): a full text change of 200 documents measured
-     * 870 ms diffed against 760 ms rewritten, and its old positions are not read.
+     * slot (tokenizeDocumentFields()), so writing only the changes rewrites far fewer WAL pages.
+     * A document where more of its terms change than stay is rewritten whole (one delete by
+     * document, then every new row): there the diff costs more than it saves, and its old
+     * positions are not read.
      *
      * @param  array<int, array<string, mixed>> $documents Doc ID → new document; all exist and
      *                                                     none is in deleted_docs.
@@ -6686,7 +6665,7 @@ final class Index implements \Countable
         $length        = 0;
         $position      = 0;
         if ($this->searchableFieldSet !== null) {
-            // When searchableAttributes is declared, iterate ONLY those keys — avoids scanning every
+            // When searchableAttributes is declared, iterate ONLY those keys, which avoids scanning every
             // document field when most are non-searchable (e.g. 1 searchable out of 16 total).
             $fieldNo = 0;
             foreach ($this->searchableFieldSet as $key => $_) {
@@ -7024,9 +7003,9 @@ final class Index implements \Countable
         /** @var array<int, int> $termIds */
         $termIds = [];
 
-        // Split on termIdCache: known terms only need a stats UPDATE (no RETURNING — we already
+        // Split on termIdCache: known terms only need a stats UPDATE (no RETURNING, we already
         // have the ID). New terms need INSERT ON CONFLICT RETURNING to learn the assigned ID.
-        // Both paths use fixed-shape single-row cached statements — 2 total open statements,
+        // Both paths use fixed-shape single-row cached statements, 2 total open statements,
         // keeping COMMIT overhead negligible.
 
         $updateStmt = $this->stmt(
@@ -7114,12 +7093,12 @@ final class Index implements \Countable
      * per-term and per-document statistics in PHP memory without touching the DB.
      *
      * Returns four buffers:
-     *   wordBuffer        — per unique term across the batch: total hit count and
+     *   wordBuffer (per unique term across the batch): total hit count and
      *                       number of distinct documents containing the term.
-     *   docTermBuffer     — per document: term text → hit count (term IDs are not
+     *   docTermBuffer (per document): term text → hit count (term IDs are not
      *                       yet known; resolved in Phase 2 after the wordlist upsert).
-     *   docLengthBuffer   — per document: total token count for BM25 length normalisation.
-     *   docPositionBuffer — per document: term text → ordered position list.
+     *   docLengthBuffer (per document): total token count for BM25 length normalisation.
+     *   docPositionBuffer (per document): term text → ordered position list.
      *
      * @param  array<array<string, mixed>> $documents
      * @param  array<int, int>             $knownLengths docId → length of documents whose term-index
@@ -7230,10 +7209,10 @@ final class Index implements \Countable
      * Phase 2 of the two-phase bulk load: write the accumulated buffers to the DB.
      *
      * Performs four bulk writes inside the caller's open transaction:
-     *   1. batchUpsertWordlist() — one probe per unique term (not per document × term).
-     *   2. Doclist INSERT        — all (term_id, doc_id, hit_count) rows in bulk.
-     *   3. Doc_lengths INSERT    — all (doc_id, length) rows in bulk.
-     *   4. Positions INSERT      — all (term_id, doc_id, position) rows in bulk.
+     *   1. batchUpsertWordlist(): one probe per unique term (not per document × term).
+     *   2. Doclist INSERT: all (term_id, doc_id, hit_count) rows in bulk.
+     *   3. Doc_lengths INSERT: all (doc_id, length) rows in bulk.
+     *   4. Positions INSERT: all (term_id, doc_id, position) rows in bulk.
      *
      * @param  array<string, int>                   $wordHits   Term → total hit count across all documents.
      * @param  array<string, int>                   $wordDocs   Term → distinct document count.
@@ -7338,8 +7317,8 @@ final class Index implements \Countable
     /**
      * The doclist columns recording which fields a term was found in: the field ID when it is
      * one field, else the split "fieldId:hits fieldId:hits" (field IDs ascending). Field boosts
-     * read them (fetchWeightedHits()); a separate field_hits table cost a row per field, 2.2M
-     * rows on the 45k ecom set where 88% of the pairs have one field, and a second seek per pair.
+     * read them (fetchWeightedHits()); a separate field_hits table cost a row per field (most
+     * pairs have one field) and a second seek per pair.
      *
      * @param  array<int, int> $fields field ID → hits; [] for a document without field hits
      * @return array{0: int|null, 1: string|null}
@@ -7549,7 +7528,7 @@ final class Index implements \Countable
             }
         }
 
-        // Path A: known terms — UPDATE by INTEGER PRIMARY KEY via CTE-VALUES; no RETURNING needed.
+        // Path A, known terms: UPDATE by INTEGER PRIMARY KEY via CTE-VALUES; no RETURNING needed.
         // 3 params/row (id, hits, docs) → chunk rows/chunk.
         /** @infection-ignore-all UnwrapArrayChunk,Foreach_: Path A is never entered on fresh indexes (termIdCache is empty); mutations that skip or mishandle chunks have no effect when knownTerms is empty */
         foreach (array_chunk($knownHits, self::CHUNK_3P, true) as $chunk) {
@@ -7573,7 +7552,7 @@ final class Index implements \Countable
             }
         }
 
-        // Path B: new terms — UPSERT via text UNIQUE index + RETURNING; IDs added to cache.
+        // Path B, new terms: UPSERT via text UNIQUE index + RETURNING; IDs added to cache.
         // 3 params/term → chunk terms/chunk.
         foreach (array_chunk($newHits, self::CHUNK_3P, true) as $chunk) {
             $n      = count($chunk);
@@ -7626,7 +7605,7 @@ final class Index implements \Countable
 
         // Single-doc path: use a fixed-shape single-row cached statement and loop per term.
         // Multi-row batch INSERTs into the WITHOUT ROWID clustered doclist B-tree are not
-        // faster for small unsorted row counts — each row still requires a separate tree
+        // faster for small unsorted row counts: each row still requires a separate tree
         // descent, and the per-statement setup overhead cancels the execute() savings.
         $stmt = $this->stmt(
             'saveDoclistRow',
@@ -7718,14 +7697,12 @@ final class Index implements \Countable
      * (term, document) pairs the field boost re-scoring in search() reads, from the fieldColumns()
      * of doclist.
      *
-     * A broad query's pairs are most of its terms' rows: then those rows are read in sequence,
-     * ~0.5 µs a row against ~1.1 µs for a primary-key seek (a two-word query on 7.7k products,
-     * 8,779 pairs of 8,810 rows: 9.8 → 4.3 ms), and rows of other documents are simply not asked
-     * for by the caller. Otherwise one seek per pair; the pairs travel as one json_each list, each
+     * A broad query's pairs are most of its terms' rows: then those rows are read in sequence
+     * (a row costs about half a primary-key seek), and rows of other documents are simply not
+     * asked for by the caller. Otherwise one seek per pair; the pairs travel as one json_each list, each
      * packed into one integer (term × 2^32 + document) when every ID fits, which is the case for
      * all but exotic document IDs, else as [term, document] arrays read with ->>. Passing every
-     * term ID and every candidate as two IN lists cost 6.2 ms for "blue jeans" on the 45k ecom
-     * set (954 candidates) against 1.8 ms for the pairs.
+     * term ID and every candidate as two IN lists cost several times as much as the pairs.
      *
      * @param  array<int, array<int, true>> $docTerms docId → termId → true
      * @param  array<int, float>            $boosts   fieldId → boost
@@ -7824,7 +7801,7 @@ final class Index implements \Countable
     /**
      * Fetch document lengths for a set of doc IDs; IDs without a live document are absent.
      * Used by field boost re-scoring, delete() and the bulk update path. One stable statement
-     * over a json_each list (0.6 ms for ~950 IDs, against 1.15 ms for an IN list).
+     * over a json_each list (about half the cost of an IN list).
      *
      * @param  list<int>       $docIds
      * @return array<int, int>  docId → token length
@@ -7982,12 +7959,12 @@ final class Index implements \Countable
      * Sets $truncated when more than $limit rows matched (one extra row is fetched to tell).
      *
      * Used by the boolean PHP-side evaluator; does not fetch BM25 fields.
-     * Single-term path uses a cached statement. Multi-term path uses IN() —
+     * Single-term path uses a cached statement. Multi-term path uses IN()
      * boolean set operations in PHP don't require hit_count ordering.
      *
      * With $df (the terms' summed num_docs) at most $limit, no row can be cut: the rows come in
      * no particular order, without the sort by hit count (a document may repeat; callers use
-     * the result as a set). facetSearch()'s "shirt", 13k rows: 5.5 → 2.2 ms.
+     * the result as a set).
      *
      * @param  list<int> $termIds
      * @return list<int>
@@ -8125,7 +8102,7 @@ final class Index implements \Countable
 
     /**
      * Trim a result fetched with LIMIT $limit + 1 back to $limit, flagging $truncated when the
-     * extra row was present — i.e. when more rows matched than the cap allows.
+     * extra row was present: i.e. when more rows matched than the cap allows.
      *
      * @param  list<int> $rows
      * @return list<int>
@@ -8149,8 +8126,8 @@ final class Index implements \Countable
      * first offset + limit documents are shown) the documents are reranked in BM25 order, in
      * doubling batches, until the next one's bound falls below the $topK-th best reranked score; the rest
      * get their bound as score, which keeps them below that document, so the shown page is
-     * exactly what reranking everything would give. Measured on the 45k ecom set ("blue jeans",
-     * ~600 full matches): positions and spans for all of them cost ~6 ms.
+     * exactly what reranking everything would give, without reading positions and spans for
+     * every full match.
      *
      * Config::$proxWindowSize > 0 keeps its meaning: only that many of the best BM25 documents
      * are reranked, the others keep their BM25 score.
@@ -8231,8 +8208,8 @@ final class Index implements \Countable
      * window is widened to whole tie groups at both ends; inside it, each group of two or more
      * documents gets the factor for its full matches and is re-sorted by score desc, doc ID asc.
      * Documents outside the window cannot move into it, so the page equals reranking everything
-     * first. On the 45k ecom set a price-sorted "casual shirt" reranked ~525 documents for a page
-     * where prices rarely tie.
+     * first; reranking every full match of a sorted search cost the whole result for a page where
+     * values rarely tie.
      *
      * @param  list<int>          $sortedIds
      * @param  array<int, string> $tieKeys       From sortDocIdsBySpecs().
@@ -8312,7 +8289,7 @@ final class Index implements \Countable
      *
      * minSpan is the smallest token-position window (in indexed positions) that contains at
      * least one occurrence of every query-keyword group. A "group" is the set of term IDs
-     * produced by one keyword — including prefix/fuzzy expansions — so "se" matching
+     * produced by one keyword (including prefix/fuzzy expansions), so "se" matching
      * {sedan, seat} counts as a single group, not two independent constraints. A window whose
      * words lie in different fields counts CROSS_FIELD_SPAN per word gap (each field has its
      * own position slot, see tokenizeDocumentFields()), so a match inside one field ranks above
@@ -8367,7 +8344,7 @@ final class Index implements \Countable
 
             // Merge all groups' positions into one list sorted by position. Each entry is one
             // integer, position × numGroups + group, so a native sort() orders it with no PHP
-            // comparison callback (a usort() closure per document cost ~1 ms per 600 documents).
+            // comparison callback (a usort() closure per document cost far more).
             /** @var list<int> $merged */
             $merged = [];
             foreach ($groupPositions as $g => $posList) {
@@ -8432,8 +8409,8 @@ final class Index implements \Countable
         // One stable statement for any number of documents and terms (an IN (?, …) list per
         // call would prepare a new statement every time). Driven from the documents, so rows
         // arrive grouped by document; each (document, term) pair is one range of the covering
-        // positions_doc_id index, in position order. Measured on ecom, 3,400 phrase candidates:
-        // 6.1 ms, against 7.8 ms for IN lists and 8.3 ms with the terms as the outer loop.
+        // positions_doc_id index, in position order. IN lists and the terms as the outer loop
+        // both measured slower.
         $stmt = $this->stmt(
             'fetchPositions',
             'SELECT p.doc_id, p.term_id, p.position
@@ -8613,7 +8590,7 @@ final class Index implements \Countable
     /**
      * Tokenise and filter a raw query phrase.
      *
-     * Extracts quoted substrings ("foo bar") before tokenising — the phrase words remain
+     * Extracts quoted substrings ("foo bar") before tokenising: the phrase words remain
      * in the flat token stream for BM25/boolean scoring, but are also returned as grouped
      * token lists in phrase_groups for adjacency filtering. free_phrase is the query with
      * the enclosing quote characters removed (passed to BooleanParser so its space→& rule
@@ -8624,7 +8601,7 @@ final class Index implements \Countable
      * stopword filtering.
      *
      * When $verbose is false (the search hot path), raw_tokens and surviving_raw are
-     * not computed — Tokenizer::split() is skipped entirely. surface is always set: the
+     * not computed: Tokenizer::split() is skipped entirely. surface is always set: the
      * words of filtered before stemming, at the same keys (getWordlistByKeyword()'s $surface).
      *
      * @infection-ignore-all FalseValue: default false→true only computes raw_tokens eagerly; correctness unaffected
@@ -8651,7 +8628,7 @@ final class Index implements \Countable
             : $survivingRaw;
 
         // Build phrase groups: tokenise each quoted substring, apply stopwords + stemming.
-        // Groups that collapse to empty after stopword filtering are dropped — an all-stopword
+        // Groups that collapse to empty after stopword filtering are dropped: an all-stopword
         // phrase should not suppress all results. The >1 guard mirrors the flat-token path.
         $phraseGroups = [];
         foreach ($rawPhraseGroups as $rawGroup) {
@@ -8844,8 +8821,8 @@ final class Index implements \Countable
      * Negated phrases for a result-set SQL that walks $walk rows: one whose rarest word has
      * at most $walk / NEGATED_PHRASE_WALK_ROWS occurrences has its documents listed once
      * (that word's positions rows, the other words probed at their offsets) and is probed as
-     * a membership test, instead of a positions join per walked row (100k long documents, a
-     * word in 90k: 292 ms per walk probed per row). The same documents are excluded.
+     * a membership test, instead of a positions join per walked row. The same documents are
+     * excluded.
      *
      * @param  list<FacetCondition> $conditions
      * @return list<FacetCondition>
@@ -9153,12 +9130,12 @@ final class Index implements \Countable
      *
      * The driver (the group with the fewest rows to read) is read, then the other groups narrow
      * it down rarest first: each is read once and intersected with the documents left, unless
-     * probing its terms for them is cheaper (PROBE_ROW_COST; amazon "kitchen knife set": 84 →
-     * 6 ms). Set operations run in PHP on the read IDs: the same in one SQL statement (materialised
-     * groups tested by membership, GROUP BY) cost about twice as much (ecom "blue cotton shirt"
-     * 22.6 → 8.9 ms), and deciding per group on the documents actually left replaces an estimate.
-     * Returning the rows from here instead of completing the groups afterwards (completeGroup())
-     * measured ~10% slower: fetching them row by row costs more than the probes it saves.
+     * probing its terms for them is cheaper (PROBE_ROW_COST). Set operations run in PHP on the
+     * read IDs: the same in one SQL statement (materialised groups tested by membership, GROUP BY)
+     * cost about twice as much, and deciding per group on the documents actually left replaces an
+     * estimate. Returning the rows from here instead of completing the groups afterwards
+     * (completeGroup()) measured slower: fetching them row by row costs more than the probes it
+     * saves.
      *
      * @param  list<KeywordGroup> $members Groups with at least one term each.
      * @return array<int, int>|null Document ID → its hits of the driver (rarest) group, by ID.
@@ -9350,8 +9327,7 @@ final class Index implements \Countable
      * number, else its smallest string by bytes), grouped by its PHP string form, as there.
      * Reads every match (no early stop: the values decide how many survive); the values come
      * from fetchSortValues(), one scan of the key when the matches are many. Joining each match
-     * to its values and grouping in SQL was slower (ecom, 300 searches with distinct articleType:
-     * 23.9 → 21.9 ms per search).
+     * to its values and grouping in SQL was slower.
      *
      * @param  array{0: string, 1: list<mixed>}|null $match
      */
@@ -9604,7 +9580,7 @@ final class Index implements \Countable
         }
         $driver = array_shift($groups);
         // A one-term driver lists each document once: its DISTINCT costs nothing (SQLite drops it
-        // on the unique (term_id, doc_id)), where GROUP BY would sort ("shirt" 9.4 → 10.6 ms).
+        // on the unique (term_id, doc_id)), where GROUP BY would sort.
         $grouped = $grouped && count($driver['termIds']) > 1;
         $sql    = 'SELECT ' . ($grouped ? '' : 'DISTINCT ') . 'd.doc_id FROM doclist d WHERE d.term_id IN ('
             . $this->placeholders(count($driver['termIds'])) . ')' . $this->liveDocsSql('d.doc_id');
@@ -9634,8 +9610,7 @@ final class Index implements \Countable
      * which stops once the caller has its rows). The keyword walk is weighed whole, not by
      * the part expected for the rows asked: matches are not spread evenly over the document
      * IDs (a range on a key that follows the insertion order puts them in one band), and a
-     * walk in document order then reads every row above them (500k documents, a word with a
-     * negation and two narrow ranges: 52 ms walked for 24 rows, 6.7 ms in the former order).
+     * walk in document order then reads every row above them.
      *
      * @param  list<KeywordGroup>   $groups
      * @param  list<FacetCondition> $conditions
@@ -9708,20 +9683,17 @@ final class Index implements \Countable
      * The condition that lists a search's result set with fewer rows than the keyword rows the
      * match SQL would walk ($walk: the rarest group's documents), or null when none does.
      *
-     * The match SQL probes every condition per keyword row, so a common word next to a filter
-     * with a few rows read the word's whole posting list for a handful of matches (500k
-     * documents, a word in 185k and a value in 174: 91 ms per walk, 0.4 ms listed from the
-     * value). Candidates: a quoted phrase of two or more words through its rarest word's
-     * positions rows (`slot`), while those are fewer than PHRASE_DRIVER_ROWS per keyword row;
-     * a positive filter through its rows, while they are at most 1 / FILTER_DRIVER_GAIN of the
-     * keyword rows (a range: RANGE_DRIVER_GAIN) and fewer than the phrase's share. Exclusions list what they remove and
-     * never qualify. $terms (the words' index terms, each probed per filter row) scales the
-     * filter's rows: one row per FILTER_DRIVER_TERMS_PER_ROW terms (10k long documents, a
-     * prefix of 28 terms: 6 ms walked, 19 ms listed from a value with a fifth of the rows).
-     * Without $impliesWords (searchBoolean(): the whole expression is still
-     * probed per row, where a search skips the words its phrase holds) a phrase must be as
-     * selective as a filter (500k documents, a phrase with 1.2 times the driver's rows: 46 ms
-     * walked, 56 ms listed from the phrase).
+     * The match SQL probes every condition per keyword row, so a common word next to a filter with
+     * a few rows read the word's whole posting list for a handful of matches. Candidates: a quoted
+     * phrase of two or more words through its rarest word's positions rows (`slot`), while those
+     * are fewer than PHRASE_DRIVER_ROWS per keyword row; a positive filter through its rows, while
+     * they are at most 1 / FILTER_DRIVER_GAIN of the keyword rows (a range: RANGE_DRIVER_GAIN) and
+     * fewer than the phrase's share. Exclusions list what they remove and never qualify. $terms
+     * (the words' index terms, each probed per filter row) scales the filter's rows: one row per
+     * FILTER_DRIVER_TERMS_PER_ROW terms (a long prefix walked was cheaper than listing from a value
+     * with a fifth of the rows). Without $impliesWords (searchBoolean(): the whole expression is
+     * still probed per row, where a search skips the words its phrase holds) a phrase must be as
+     * selective as a filter.
      *
      * @param  array<int, FacetCondition> $conditions
      * @return array{at: int, slot: int|null, rows: int}|null
@@ -9782,8 +9754,8 @@ final class Index implements \Countable
      *
      * With $newest the rows come newest document first (newestMatchesSql()). A phrase word is
      * one exact term whose positions rows are in document order, so it is read backwards and
-     * a LIMIT stops the read: listing every match and sorting it cost 283 ms where the
-     * ordered read takes 2.7 ms (500k documents, a phrase on a word in 349k, first 1,000). A
+     * a LIMIT stops the read: listing every match and sorting it reads the whole word where
+     * the ordered read stops at the cap. A
      * value list or a group of them is read as its values' rows merged backwards
      * (newestRuns()); any other filter's matches are read whole and sorted.
      *
@@ -9933,9 +9905,9 @@ final class Index implements \Countable
         // whole, so the order of its documents does not matter: grouped (sorted by document)
         // instead of DISTINCT, and excluded values checked on each document's doc_facets row,
         // which the count reads anyway, instead of a NOT EXISTS probe per document. (A positive
-        // value stays a probe: it drops most rows before their doc_facets read, ecom gender Men
-        // +2% on the blob.) Otherwise the order decides which documents are counted: the
-        // newest $maxDocs (document ID descending), the rule of every facet count at the cap.
+        // value stays a probe: it drops most rows before their doc_facets read.) Otherwise the
+        // order decides which documents are counted: the newest $maxDocs (document ID
+        // descending), the rule of every facet count at the cap.
         // The same holds when a positive filter or a quoted phrase bounds it (per facet group:
         // a key's own filter is left out of its group).
         $uncut  = $groups !== [] && min(array_column($groups, 'df')) <= $maxDocs;
@@ -10121,9 +10093,8 @@ final class Index implements \Countable
      * read whole has no other documents), for every document in $docIds, also one the group
      * holds a row of: a document found through one term of a multi-term group (a typo
      * derivation, a prefix, a synonym) can contain another term past the cut, which adds to its
-     * score and decides its typos. Rows already held are not returned again. Measured on the 45k
-     * ecom set ("casual shirt": of 469 unseen candidates ~250 contained the other word): ~0.4 ms
-     * for one term and ~900 unseen documents, ~2 ms for a 50-term prefix group.
+     * score and decides its typos (about half of a two-word query's unseen candidates held the
+     * other word). Rows already held are not returned again.
      *
      * @param  KeywordGroup     $group
      * @param  array<int, true> $docIds
@@ -10196,16 +10167,14 @@ final class Index implements \Countable
         sort($docIds);
         // Two shapes, by the pairs (documents × terms) against the terms' rows (Σ df):
         // - driven from the term list with the documents as an IN list: SQLite probes the
-        //   primary key per (term, document), ~0.45 µs a pair;
+        //   primary key per (term, document);
         // - while the rows number at most PROBE_ROW_COST per pair, the terms' rows read in
         //   sequence from doclist_term_hitcount (term_id, hit_count, doc_id; `hit_count > 0`
-        //   selects it, always true) and tested against the IN list, ~0.14 µs a row: the
-        //   primary key's leaf rows also carry the field columns. Ecom "casual shirt" with a
-        //   filter, 1,702 documents × 6 terms (13k rows) 4.6 → 3.0 ms; a cut typo term (df 11)
-        //   for 152 documents 0.21 → 0.05 ms. An index hint would fail while insert() has
-        //   dropped the index; this condition falls back to the primary key.
+        //   selects it, always true) and tested against the IN list, a third of a pair's cost:
+        //   the primary key's leaf rows also carry the field columns. An index hint would fail
+        //   while insert() has dropped the index; this condition falls back to the primary key.
         // Sorted IDs keep consecutive probes on neighbouring pages. Never write +d.term_id: it
-        // turns the probes into a scan of every document's terms (41 ms).
+        // turns the probes into a scan of every document's terms.
         $termIds = array_keys($terms);
         sort($termIds);
         $pairs = count($docIds) * count($terms);
@@ -10270,7 +10239,7 @@ final class Index implements \Countable
         if ($isFuzzy) {
             // The word's own terms first, then its typo derivations by distance, each tier with
             // the rows left: every tier takes the index-merge paths below (sorting all rows of
-            // every term by a CASE rank cost ~3 ms per word on the 44k ecom set).
+            // every term by a CASE rank cost more per word than the whole merge).
             $tiers = [];
             foreach ($words as $word) {
                 $distance           = is_int($word['distance'] ?? null) ? $word['distance'] : 0;
@@ -10343,10 +10312,10 @@ final class Index implements \Countable
         // in the ORDER BY so no other plan can change which rows the LIMIT keeps). Across the
         // arms SQLite's merge takes the earlier arm first, so the word itself goes before its
         // prefix expansions. That order cannot be named without a sort over every row of
-        // every term (an arm number in the ORDER BY: 0.29 to 0.53 ms for three terms at 8k
-        // documents); IndexTest::testCandidateRowsWithEqualHitCountsKeepTheirOrder() pins it.
+        // every term (an arm number in the ORDER BY nearly doubled the read);
+        // IndexTest::testCandidateRowsWithEqualHitCountsKeepTheirOrder() pins it.
 
-        // Single-term non-fuzzy: stable SQL shape — cache by stable key.
+        // Single-term non-fuzzy: stable SQL shape, cached by a stable key.
         if ($n === 1) {
             $stmt = $this->stmt(
                 "fetchOneTermDocs{$tag}",
@@ -10362,7 +10331,7 @@ final class Index implements \Countable
             return $rows;
         }
 
-        // Multi-term: UNION ALL of $n arms, SQL stable for a given $n — cache by arity.
+        // Multi-term: UNION ALL of $n arms, SQL stable for a given $n, cached by arity.
         $arms = implode(' UNION ALL ', array_fill(
             /** @infection-ignore-all DecrementInteger,IncrementInteger: array_fill start index 0 vs ±1 only changes array keys; implode() ignores keys */
             0,
@@ -10385,8 +10354,8 @@ final class Index implements \Countable
      * BM25 of a doclist row aliased $row, joined to doc_lengths as dl, from three parameters:
      * idf × (k1 + 1), k1 × (1 − b), k1 × b / avgdl. PDO binds PHP floats as text, which SQLite
      * converted back to a number on every row; the CASTs convert each once per statement (the
-     * same conversion, so the same scores): the by-score read of a 50-term prefix group
-     * (ecom "sh", 53k rows) 33.4 → 18.1 ms.
+     * same conversion, so the same scores): the by-score read of a large prefix group took
+     * about twice as long without them.
      */
     private static function bm25Sql(string $row, string $idf = '?', string $k1mb = '?', string $k1b = '?'): string
     {
@@ -11215,10 +11184,9 @@ final class Index implements \Countable
      *
      * Uses a fixed json_each-based statement (always cached as 'fetchSortValues') so there is
      * no per-call prepare overhead regardless of candidate count. That statement seeks each
-     * document's row (~0.8 µs per document on the 45k ecom set); for at least
-     * SORT_VALUE_SCAN_SHARE of the key's rows, scanning all of them and skipping the documents
-     * not asked for is cheaper (~0.3 µs per row): a distinct browse over all 44k documents
-     * 33 → 11 ms.
+     * document's row; for at least SORT_VALUE_SCAN_SHARE of the key's rows, scanning all of them
+     * and skipping the documents not asked for is cheaper (a row scanned costs well under half a
+     * seek).
      *
      * With $fold, strings are returned as their sortKey(), the form sorting compares; without
      * it (distinct grouping) as stored. $raw returns the stored value of the one picked by the
@@ -11311,7 +11279,7 @@ final class Index implements \Countable
     /**
      * Order two present sort values; negative when $a comes first.
      *
-     * Numbers (float) always come before strings, in both directions — a field with mixed
+     * Numbers (float) always come before strings, in both directions: a field with mixed
      * types across documents keeps its numeric values together. Numbers compare by value and
      * strings by the bytes of their sortKey() (callers pass folded strings), so a
      * numeric-looking string such as "10" is ordered as text, before "9". Only the order within
@@ -11362,8 +11330,8 @@ final class Index implements \Countable
             return $docIds;
         }
 
-        // Every sort key becomes a numeric column aligned with $docIds — one rank column per
-        // spec, then the BM25 score (descending) when present, then the doc ID itself — so a
+        // Every sort key becomes a numeric column aligned with $docIds (one rank column per
+        // spec, then the BM25 score (descending) when present, then the doc ID itself), so a
         // single C-level array_multisort() orders the candidates with no PHP callback per
         // comparison.
         /** @var list<list<int|float>> $rankColumns */
@@ -11416,7 +11384,7 @@ final class Index implements \Countable
         array_multisort($primary, ...$rest);
 
         $sorted = $rest[count($rest) - 3];
-        /** @infection-ignore-all ReturnRemoval: unreachable — the doc ID column is always at that position */
+        /** @infection-ignore-all ReturnRemoval: unreachable, the doc ID column is always at that position */
         if (!is_array($sorted)) {
             return $docIds;
         }
@@ -11427,16 +11395,16 @@ final class Index implements \Countable
     /**
      * Map each document's sort value to an integer rank in compareSortValues() order.
      *
-     * Only the distinct values are sorted — numbers with a native numeric sort, then strings
-     * with a native byte-wise sort, each reversed for descending — so ranking costs
+     * Only the distinct values are sorted (numbers with a native numeric sort, then strings
+     * with a native byte-wise sort, each reversed for descending), so ranking costs
      * O(distinct log distinct) with no PHP comparison callback. Missing values rank
      * PHP_INT_MAX and so sort last in both directions.
      *
-     * Without $ranked, a column holding only finite numbers is returned as the numbers
-     * themselves, negated for descending, missing as INF: array_multisort() orders floats
-     * natively, and converting each one to a string key cost ~2/3 of the ranking (22k prices on
-     * the 45k ecom set: 6.7 ms ranked). Tie keys need ranks: they compare columns as strings,
-     * which would merge floats that differ beyond 14 digits, as the rank keys do.
+     * Without $ranked, a column holding only finite numbers is returned as the numbers themselves,
+     * negated for descending, missing as INF: array_multisort() orders floats natively, and
+     * converting each one to a string key cost about two thirds of the ranking. Tie keys need
+     * ranks: they compare columns as strings, which would merge floats that differ beyond 14
+     * digits, as the rank keys do.
      *
      * @param  array<int, float|string|null> $values Doc ID → sort value, from fetchSortValues().
      * @return array<int, int|float>                 Doc ID → rank (or the number itself).
@@ -11798,8 +11766,8 @@ final class Index implements \Countable
      * written against the alias placeholder '%1$s' (every row source has a doc_id column), with
      * 'params' bound in order, so callers can embed it in any query shape: a COUNT, a driving
      * SELECT, a correlated EXISTS probe, or a UNION of excluded documents. Facet filters select
-     * facet_values rows of one key. A condition that can never match — the field has no facet
-     * key yet (declared but unpopulated), or the value list is empty — is marked 'impossible'.
+     * facet_values rows of one key. A condition that can never match (the field has no facet
+     * key yet, declared but unpopulated, or the value list is empty) is marked 'impossible'.
      *
      * 'multiRow' marks a condition one document can satisfy with several rows (a range, or more
      * than one value, on a multi-valued key), which matters when the condition drives a query
@@ -11849,7 +11817,7 @@ final class Index implements \Countable
                 );
                 // One value as "= ?": with "IN (?)" SQLite probes a bound value through
                 // facet_doc_id_index instead of the primary key, whose rows for one value are
-                // adjacent (amazon, 57k-row walk probing a category: 62 vs 20 ms).
+                // adjacent (about three times slower on a long walk).
                 $sql    = count($params) === 1
                     ? '%1$s.value = ?'
                     : '%1$s.value IN (' . $this->placeholders(count($params)) . ')';
@@ -11881,7 +11849,7 @@ final class Index implements \Countable
 
     /**
      * A filter value as the text facet_values stores: a string as is, a number as PHP writes it
-     * (normalizeFacets() stores (string) $value), so 5, 5.0 and '5' select the same documents —
+     * (normalizeFacets() stores (string) $value), so 5, 5.0 and '5' select the same documents
      * a stored number 5 and a stored string '5'.
      *
      * @throws \InvalidArgumentException For a value no document can hold: a bool, null, NaN or an
@@ -11936,9 +11904,8 @@ final class Index implements \Countable
      *
      * A value list is summed from facet_counts (one primary key seek per value), a range from
      * the numeric rows of the key's values in range (one scan of the key's facet_counts rows);
-     * anything else is an index-only COUNT over its rows. Measured on the 45k ecom set: gender
-     * Men (22k rows) 0.01 ms against 1.1 ms counted; on 1.43M amazon products stars >= 4
-     * (1.16M rows) 0.12 ms against 47 ms.
+     * anything else is an index-only COUNT over its rows (which costs per row, where the sums
+     * cost per value).
      *
      * @param FacetCondition $condition
      */
@@ -12149,7 +12116,7 @@ final class Index implements \Countable
      *   most selective condition, so the cost follows the number of matches. Best for selective
      *   filters.
      *
-     * Returns [sql, params] — sql is empty or starts with ' AND' — or null when a condition can
+     * Returns [sql, params] (sql is empty or starts with ' AND') or null when a condition can
      * never match (the caller's result is then empty).
      *
      * @param  list<FacetCondition> $conditions
@@ -12204,13 +12171,10 @@ final class Index implements \Countable
             // A value list is read from the candidates' doc_facets rows, one per candidate, or, when
             // its values have few rows, by reading those rows in sequence and keeping the
             // candidates among them in PHP. Probing every candidate × value in the primary key cost
-            // more than either (ecom, 4,593 candidates: gender Women|Men 7.7 → 4.0 ms, articleType
-            // Tshirts 5.4 → 3.4 ms). A negated word's rows and a range's are read the same way
-            // when they are few ("casual shirt -formal", 4,834 candidates, 3,472 rows: 7.6 → 2.7
-            // ms); a wider range and a negated phrase are probed per candidate. The rows are
-            // tested in PHP, not against the candidates as an SQL list: that list is built per
-            // statement (100k documents, 50k candidates, a value with 2.3k rows and a range
-            // with 1k: 17 + 39 ms).
+            // more than either. A negated word's rows and a range's are read the same way when
+            // they are few; a wider range and a negated phrase are probed per candidate. The rows
+            // are tested in PHP, not against the candidates as an SQL list: that list is built per
+            // statement, at a cost per candidate.
             if (isset($condition['probe'])) {
                 // A group is checked on each candidate, not listed: its rows are a whole subquery.
                 $stmt = $this->prepare(
@@ -12669,8 +12633,7 @@ final class Index implements \Countable
      * $docIds null counts over the whole index from facet_counts (keyCountsWithout(): O(values)
      * per key, or firstKeyCounts(): only the values the response keeps). Otherwise
      * the documents' doc_facets rows are counted (fetchFacetCountsOfDocs()), one row per document
-     * for all keys. That beats a scan of the key's rows even for one key over half the index (45k
-     * ecom set, articleType over 22k docs: 18.6 vs 27.2 ms; gender over 34k: 25.5 vs 39.7 ms).
+     * for all keys. That beats a scan of the key's rows even for one key over half the index.
      * Keys with no values are omitted.
      *
      * @param array<string, int>                           $nameToId     Facet key name → key_id.
@@ -12701,10 +12664,8 @@ final class Index implements \Countable
      * instead, exactly: each key's whole-index counts (facet_counts, as for an unfiltered browse)
      * minus the counts over the excluded documents, read from their doc_facets rows
      * (facetValueCountsOfDocs()). That costs per excluded document, and still beats a scan of
-     * the kept rows with doc_id NOT IN (excluded) when nearly every document is excluded.
-     * Measured: 45k ecom set, five keys, 4,025 excluded 4.2 ms (scan 109 ms), 40,792 excluded
-     * (92%) 39.7 ms (scan 83.7 ms); 1.43M amazon set, three keys, 8,520 excluded 9.9 ms (scan
-     * 2.2 s), 1.42M excluded (99%) 673 ms (scan 1.9 s).
+     * the kept rows with doc_id NOT IN (excluded) when nearly every document is excluded (also
+     * at 99%).
      *
      * @param array<string, int>                           $nameToId     Facet key name → key_id.
      * @param non-empty-list<FacetCondition>               $conditions   Exclusions only, none impossible.
@@ -12752,7 +12713,7 @@ final class Index implements \Countable
      * hold at most half the rows it removes; null when no exclusion does.
      *
      * The complement paths read the excluded documents, which is most of the index when an
-     * exclusion names all but a few values (500k documents, 408k excluded, 5 facets: 977 ms).
+     * exclusion names all but a few values.
      * On a single-valued key that every document holds, "none of these values" is "one of the
      * others": a positive value list that drives matchingDocsSql(), the other exclusions
      * probed. No kept value at all gives an impossible condition.
@@ -12850,8 +12811,8 @@ final class Index implements \Countable
      * null when it does not apply (count order, no value cap, a key that ever stored a string,
      * or a value outside the plain numbers below); keyCountsWithout() then reads every value.
      *
-     * Reading and ordering all values to keep 100 cost 59 ms for 38k prices and 530 ms for a
-     * key with a value per document at 500k documents. Each next number is one seek in
+     * Reading and ordering all values to keep 100 costs per value of the key, which is the whole
+     * index for a key with a value per document. Each next number is one seek in
      * facet_numeric_index, its text the first row there, its count a facet_counts row. Value
      * order puts numbers first by value, so for a key of numbers these are the values
      * orderFacetValues() would keep: checked per value (a numeric text that reads back as the
@@ -13113,10 +13074,8 @@ final class Index implements \Countable
      * One row per document whatever the number of keys: the packed value IDs of the documents
      * are unpacked in batches and counted with array_count_values(), then the counted IDs of the
      * requested keys are mapped back to their values (by rowid, or by reading those keys' values
-     * when that is cheaper). A join over facet_values instead reads one row per document and key.
-     * Measured (exact counts over every match, 2.0 GHz): 1.43M amazon products, category
-     * 28.6k docs, three keys 16.3 vs 76.0 ms; 45k ecom set, gender Men 22k docs, five keys
-     * 15.8 vs 85.0 ms.
+     * when that is cheaper). A join over facet_values instead reads one row per document and key
+     * (several times slower with three to five keys).
      *
      * With $maxDocs, only the first $maxDocs documents of $docsSql are counted and $truncated
      * tells whether it holds more ($docsSql should then end in LIMIT $maxDocs + 1).
@@ -13236,7 +13195,7 @@ final class Index implements \Countable
         // Only the counted IDs are looked up, each by rowid, and kept for the connection (the
         // dictionary is append-only, so an entry never changes): reading every value of the
         // requested keys instead made a key with a value per document (a price) the cost of the
-        // request (30k products, "jurk" with three facets 5.8 → 22.7 ms), and a page's facet
+        // request, and a page's facet
         // groups count mostly the same IDs.
         // An ID carries its key: the other keys' values (a doc holds all its filterable values)
         // are dropped here, before any lookup.
@@ -13397,8 +13356,8 @@ final class Index implements \Countable
 
     /**
      * How many facet_values rows a key has: facet_keys.row_count, kept by adjustFacetCounts()
-     * (summing the key's facet_counts rows cost 20 ms on a key with a value per document at
-     * 500k documents).
+     * (summing the key's facet_counts rows costs per value, the whole index for a key with a
+     * value per document).
      */
     private function keyRowCount(int $keyId): int
     {
@@ -13681,7 +13640,7 @@ final class Index implements \Countable
      * Override connection pragmas for bulk-load performance.
      *
      * - synchronous=OFF (default; Config::$bulkSynchronousOff=true): no fsync per commit.
-     *   Safe against a PHP process crash — the transaction rolls back cleanly. NOT safe
+     *   Safe against a PHP process crash: the transaction rolls back cleanly. NOT safe
      *   against an OS crash or power loss during the write, which can corrupt the database
      *   file rather than just roll back. Config::$bulkSynchronousOff=false keeps
      *   synchronous=NORMAL here instead, trading load speed for that protection. See

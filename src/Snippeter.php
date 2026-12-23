@@ -9,10 +9,10 @@ namespace Fuzor;
  *
  * Finds the window of text where query terms are most densely clustered and returns
  * it as a short excerpt with ellipsis decoration. Stopword filtering is intentionally
- * not applied to the query — stopwords score zero and the fallback handles all-stopword
+ * not applied to the query: stopwords score zero and the fallback handles all-stopword
  * queries gracefully. With the index's stemmer, a word also matches through its stem.
  *
- * Output is plain text by default. With $escape it is escaped for HTML — including the
+ * Output is plain text by default. With $escape it is escaped for HTML: including the
  * ellipsis, which is treated as text like the excerpt around it.
  */
 final readonly class Snippeter
