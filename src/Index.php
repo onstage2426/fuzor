@@ -247,12 +247,6 @@ final class Index implements \Countable
     private const int NEWEST_MERGE_MAX_TERMS = 64;
 
     /**
-     * countedDocsSql(): rows of a range read into PHP for the cost of one probe of a document
-     * (500k documents: a range's rows 0.26 µs each to read and sort, a probe 0.45 µs).
-     */
-    private const float COUNTED_ROWS_PER_PROBE = 1.8;
-
-    /**
      * rangeRowCount(): a key with at most this many distinct values has its range summed from
      * its facet_counts rows; the same rows are the sample that decides for a larger key (read
      * twice then: 2,000 sampled rows added 0.3 ms to a range on a 3,000-value key).
@@ -5920,10 +5914,8 @@ final class Index implements \Countable
      * value is read backwards along its primary-key rows, a value list or a group of values
      * as a merge of the values' rows (newestRuns()), exclusions along doc_lengths. A range on
      * a multi-valued key, a group with a range or a longer list has no usable order: its
-     * matches are listed whole (limit = false) and
-     * the caller keeps the newest (countedDocIds()), unless walking the documents newest
-     * first with every condition probed is expected to cost less (COUNTED_ROWS_PER_PROBE;
-     * the matches taken as spread evenly over the documents).
+     * matches are listed whole (limit = false) and the caller keeps the newest
+     * (countedDocIds()).
      *
      * @param  non-empty-list<FacetCondition> $conditions Ordered by orderBySelectivity().
      * @return array{0: string, 1: list<mixed>, 2: bool}|null  null when nothing can match.
@@ -5957,29 +5949,6 @@ final class Index implements \Countable
                 return null;
             }
             return [...$this->mergedRunsSql($runs, $probes[0], $probes[1], $driver['multiRow']), true];
-        }
-        $documents = max(1, (int) ($this->getInfoValues(['total_documents'])['total_documents'] ?? 0));
-        $expected  = (float) $documents;
-        foreach ($conditions as $condition) {
-            if (!$condition['exclude']) {
-                $expected *= min(1.0, $this->conditionRowCount($condition) / $documents);
-            } elseif (isset($condition['values'])) {
-                $expected *= 1.0 - min(1.0, $this->conditionRowCount($condition) / $documents);
-            }
-        }
-        // Documents walked for $cap matches spread evenly, a probe per condition each, against
-        // the driver's rows read, cut in PHP and probed for the other conditions. A compound's
-        // row estimate is an upper bound, which would make the walk look short: listed.
-        $others = count($conditions) - 1;
-        $walked = $documents * min(1.0, ($cap + 1) / max($expected, $cap + 1)) * ($others + 1);
-        $listed = $this->conditionRowCount($driver) * (1 + $others * self::COUNTED_ROWS_PER_PROBE);
-        if (!isset($driver['compound']) && $walked * self::COUNTED_ROWS_PER_PROBE <= $listed) {
-            $probes = $this->renderFacetProbes($conditions, 'md.doc_id');
-            return $probes === null ? null : [
-                "SELECT md.doc_id FROM doc_lengths md WHERE 1{$probes[0]} ORDER BY md.doc_id DESC",
-                $probes[1],
-                true,
-            ];
         }
         return [...$match, false];
     }
