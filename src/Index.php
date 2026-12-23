@@ -1183,8 +1183,8 @@ final class Index implements \Countable
         [$tmp, $tmpLock] = self::claimTempPath($resolved);
 
         try {
-            assert($this->pdo instanceof \PDO);
-            $this->pdo->exec('VACUUM INTO ' . $this->pdo->quote($tmp));
+            $pdo = $this->connection();
+            $pdo->exec('VACUUM INTO ' . $pdo->quote($tmp));
             self::publishVersion($tmp, $resolved);
         } catch (\Throwable $e) {
             @unlink($tmp);
@@ -1270,8 +1270,7 @@ final class Index implements \Countable
             throw new QueryException("{$file} {$why}: {$e->getMessage()}", 0, $e);
         }
         try {
-            $pdo = $index->pdo;
-            assert($pdo instanceof \PDO);
+            $pdo = $index->connection();
             $pragma = static function (string $name) use ($pdo): array {
                 $stmt = $pdo->query("PRAGMA {$name}");
                 assert($stmt !== false);
@@ -1337,10 +1336,7 @@ final class Index implements \Countable
                 "Invalid checkpoint mode '{$mode}'. Expected one of: PASSIVE, FULL, RESTART, TRUNCATE."
             );
         }
-        $pdo = $this->pdo;
-        if (!$pdo instanceof \PDO) {
-            throw new \LogicException('Index connection is closed.');
-        }
+        $pdo = $this->connection();
         $stmt = $pdo->query("PRAGMA wal_checkpoint({$normalized})");
         /** @var list<int>|false $row */
         $row = $stmt === false ? false : $stmt->fetch(PDO::FETCH_NUM);
@@ -1619,8 +1615,7 @@ final class Index implements \Countable
         /** @infection-ignore-all MethodCallRemoval: applyPragmas sets WAL/cache/case_sensitive_like; all terms are stored/queried in lowercase so LIKE correctness is unaffected without it */
         $this->applyPragmas();
 
-        assert($this->pdo instanceof \PDO);
-        $pdo   = $this->pdo;
+        $pdo   = $this->connection();
         $stmt  = $pdo->query(
             "SELECT key, value FROM info"
             . " WHERE key IN ('stemmer', 'stemmer_id', 'has_document_store', 'filterable_fields', 'sortable_fields',"
@@ -1992,10 +1987,7 @@ final class Index implements \Countable
             return;
         }
 
-        $pdo = $this->pdo;
-        if (!$pdo instanceof \PDO) {
-            throw new \LogicException('Index connection is closed.');
-        }
+        $pdo = $this->connection();
 
         // Probe once to know whether the doclist is empty; used to skip the duplicate-ID check
         // (nothing can already exist in an empty table) and to gate index drop/rebuild.
@@ -2320,10 +2312,7 @@ final class Index implements \Countable
             return;
         }
 
-        $pdo = $this->pdo;
-        if (!$pdo instanceof \PDO) {
-            throw new \LogicException('Index connection is closed.');
-        }
+        $pdo = $this->connection();
 
         $this->bulkStmtCache = [];
 
@@ -2570,8 +2559,7 @@ final class Index implements \Countable
         $this->assertWritable();
 
         $this->wrapInTransaction(function (): void {
-            $pdo = $this->pdo;
-            assert($pdo instanceof \PDO);
+            $pdo = $this->connection();
 
             $pdo->exec('DELETE FROM doclist');
             $pdo->exec('DELETE FROM positions');
@@ -2696,8 +2684,7 @@ final class Index implements \Countable
         }
 
         $this->wrapInTransaction(function () use ($dedup): void {
-            $pdo = $this->pdo;
-            assert($pdo instanceof \PDO);
+            $pdo = $this->connection();
             $pdo->exec('DELETE FROM synonyms');
             foreach (array_chunk($dedup, self::CHUNK_2P) as $chunk) {
                 $placeholders = implode(',', array_fill(0, count($chunk), '(?,?)'));
@@ -2730,8 +2717,7 @@ final class Index implements \Countable
     public function clearSynonyms(): void
     {
         $this->assertWritable();
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         $pdo->exec('DELETE FROM synonyms');
         $this->synonymCache = [];
     }
@@ -7271,8 +7257,7 @@ final class Index implements \Countable
         array $fieldTermBuffer = [],
         array $multiValuedFacets = [],
     ): int {
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
 
         // Step 1: upsert all unique terms; get back term text → wordlist ID mapping.
         $termIdMap = $this->batchUpsertWordlist($wordHits, $wordDocs);
@@ -7315,8 +7300,7 @@ final class Index implements \Countable
      */
     private function bulkInsertDoclistRows(array $termDocMap, array $termDocFieldMap = []): void
     {
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         /** @infection-ignore-all FunctionCallRemoval: ksort orders INSERTs by term_id PK for B-tree performance; omitting only degrades write speed */
         ksort($termDocMap);
         $rowCount = 0;
@@ -7403,8 +7387,7 @@ final class Index implements \Countable
      */
     private function bulkInsertPositionRows(array $termDocPosMap): void
     {
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         /** @infection-ignore-all FunctionCallRemoval: ksort orders INSERTs by term_id PK for B-tree performance; omitting only degrades write speed */
         ksort($termDocPosMap);
         $rowCount = 0;
@@ -7470,8 +7453,7 @@ final class Index implements \Countable
      */
     private function bulkInsertDocLengthRows(array $docLengthBuffer): void
     {
-        $pdo      = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo      = $this->connection();
         $rowCount = 0;
         $params   = [];
         foreach ($docLengthBuffer as $docId => $length) {
@@ -7504,8 +7486,7 @@ final class Index implements \Countable
      */
     private function bulkInsertDocumentRows(array $rawDocuments): void
     {
-        $pdo      = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo      = $this->connection();
         $rowCount = 0;
         $params   = [];
         foreach ($rawDocuments as $docId => $doc) {
@@ -7549,8 +7530,7 @@ final class Index implements \Countable
             return [];
         }
 
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
 
         /** @var array<string, int> $termIdMap */
         $termIdMap  = [];
@@ -10934,8 +10914,7 @@ final class Index implements \Countable
      */
     private function bulkFlushFacets(array $facetBuffer, array $multiValued = []): void
     {
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
 
         // 1. Resolve any facet key names not yet in the cache (only fires on first batch).
         $newNames = [];
@@ -11041,8 +11020,7 @@ final class Index implements \Countable
         if ($filterable === []) {
             return;
         }
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         /** @var array<int, list<array{0: int, 1: string|int, 2: float|null}>> $docRows docId → its rows */
         $docRows = [];
         $all     = [];
@@ -11091,8 +11069,7 @@ final class Index implements \Countable
         if ($sortable === []) {
             return;
         }
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         /** @var array<int, array<string, array<int, true>>> $keyMap key_id → sort key → docId */
         $keyMap = [];
         foreach (array_keys($sortable) as $name) {
@@ -13473,6 +13450,15 @@ final class Index implements \Countable
     // --- Infrastructure -----------------------------------------------------
 
     /**
+     * The open connection; \LogicException after close(). Every statement goes through it
+     * (stmt(), prepare(), wrapInTransaction(), the bulk writers).
+     */
+    private function connection(): \PDO
+    {
+        return $this->pdo ?? throw new \LogicException('Index connection is closed.');
+    }
+
+    /**
      * Return a cached prepared statement, preparing it on first use.
      *
      * The cache is keyed by a stable string identifier and is invalidated whenever
@@ -13483,22 +13469,14 @@ final class Index implements \Countable
      */
     private function stmt(string $key, string $sql): \PDOStatement
     {
-        $pdo = $this->pdo;
-        if (!$pdo instanceof \PDO) {
-            throw new \LogicException('Index connection is closed.');
-        }
         /** @infection-ignore-all AssignCoalesce: removing ??= only disables statement caching; every call re-prepares the same SQL but produces identical results */
-        return $this->stmtCache[$key] ??= $pdo->prepare($sql);
+        return $this->stmtCache[$key] ??= $this->connection()->prepare($sql);
     }
 
     /** Prepare without caching; for variable-shape SQL where the cache hit rate would be near zero. */
     private function prepare(string $sql): \PDOStatement
     {
-        $pdo = $this->pdo;
-        if (!$pdo instanceof \PDO) {
-            throw new \LogicException('Index connection is closed.');
-        }
-        return $pdo->prepare($sql);
+        return $this->connection()->prepare($sql);
     }
 
     private function placeholders(int $n): string
@@ -13516,8 +13494,7 @@ final class Index implements \Countable
         if ($this->pendingSurfaceWords === []) {
             return;
         }
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         foreach (array_chunk($this->pendingSurfaceWords, self::CHUNK_2P, true) as $batch) {
             $params = [];
             foreach ($batch as $word => $stem) {
@@ -13550,10 +13527,7 @@ final class Index implements \Countable
      */
     private function wrapInTransaction(callable $fn): void
     {
-        $pdo = $this->pdo;
-        if (!$pdo instanceof \PDO) {
-            throw new \LogicException('Index connection is closed.');
-        }
+        $pdo = $this->connection();
         /** @infection-ignore-all IfNegation: inverting inTransaction only affects nested calls; no test exercises wrapInTransaction while already in a transaction */
         if ($this->inTransaction) {
             $fn();
@@ -13720,9 +13694,9 @@ final class Index implements \Countable
      */
     private function applyBulkPragmas(): void
     {
-        assert($this->pdo instanceof \PDO);
+        $pdo = $this->connection();
         $synchronous = $this->config->bulkSynchronousOff ? 'OFF' : 'NORMAL';
-        $this->pdo->exec("
+        $pdo->exec("
             PRAGMA synchronous        = {$synchronous};
             PRAGMA cache_size         = -524288;
             PRAGMA wal_autocheckpoint = 8000;
@@ -13731,9 +13705,9 @@ final class Index implements \Countable
 
     private function restoreNormalPragmas(): void
     {
-        assert($this->pdo instanceof \PDO);
+        $pdo = $this->connection();
         $cacheSize = -$this->config->cacheSizeKb;
-        $this->pdo->exec("
+        $pdo->exec("
             PRAGMA synchronous        = NORMAL;
             PRAGMA cache_size         = {$cacheSize};
             PRAGMA wal_autocheckpoint = 1000;
@@ -13742,12 +13716,12 @@ final class Index implements \Countable
 
     private function applyPragmas(): void
     {
-        assert($this->pdo instanceof \PDO);
+        $pdo = $this->connection();
         $busyTimeoutMs = $this->config->busyTimeoutMs;
         $cacheSize     = -$this->config->cacheSizeKb;
         $mmapSize      = $this->config->mmapSizeBytes;
         if (!$this->readonly) {
-            $this->pdo->exec("
+            $pdo->exec("
                 PRAGMA journal_mode        = WAL;
                 PRAGMA synchronous         = NORMAL;
                 PRAGMA cache_size          = {$cacheSize};
@@ -13757,7 +13731,7 @@ final class Index implements \Countable
                 PRAGMA busy_timeout        = {$busyTimeoutMs};
             ");
         } else {
-            $this->pdo->exec("
+            $pdo->exec("
                 PRAGMA cache_size          = {$cacheSize};
                 PRAGMA temp_store          = MEMORY;
                 PRAGMA mmap_size           = {$mmapSize};
@@ -13798,8 +13772,7 @@ final class Index implements \Countable
         if ($this->synonymCache !== null) {
             return;
         }
-        $pdo = $this->pdo;
-        assert($pdo instanceof \PDO);
+        $pdo = $this->connection();
         $stmt = $pdo->query('SELECT source, target FROM synonyms');
         $this->synonymCache = [];
         if ($stmt === false) {
