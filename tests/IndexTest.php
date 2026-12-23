@@ -2620,7 +2620,7 @@ class IndexTest extends TestCase
         for ($id = 1; $id <= 60; $id++) {
             $docs[] = [
                 'id'     => $id,
-                'title'  => str_repeat('jurk ', 1 + $id % 4) . "model {$id}",
+                'title'  => str_repeat('coat ', 1 + $id % 4) . "model {$id}",
                 'price'  => $id % 17,
                 'colour' => $id % 3 === 0 ? 'red' : 'blue',
             ];
@@ -2641,7 +2641,7 @@ class IndexTest extends TestCase
             $seen   = [];
             $prices = [];
             for ($offset = 0; $offset < $expected; $offset += 7) {
-                $result = $capped->search('jurk', new SearchOptions(
+                $result = $capped->search('coat', new SearchOptions(
                     asYouType: false,
                     limit: 7,
                     offset: $offset,
@@ -2681,7 +2681,7 @@ class IndexTest extends TestCase
             $docs[] = [
                 'id'     => $id,
                 // "long sleeve" as a phrase in every 8th, both words apart in every 5th.
-                'title'  => 'jurk ' . match (true) {
+                'title'  => 'coat ' . match (true) {
                     $id % 8 === 0 => 'with long sleeve',
                     $id % 5 === 0 => 'sleeve not long',
                     default       => 'plain',
@@ -2698,7 +2698,7 @@ class IndexTest extends TestCase
         $capped = new Index($this->dbPath, config: new Config(
             limits: new Limits(candidatesPerWord: 4),
         ), readonly: true);
-        foreach (['search' => 'jurk -"long sleeve"', 'searchBoolean' => 'jurk -"long sleeve"'] as $method => $query) {
+        foreach (['search' => 'coat -"long sleeve"', 'searchBoolean' => 'coat -"long sleeve"'] as $method => $query) {
             $expected = $exact->{$method}($query, $options);
             $result   = $capped->{$method}($query, $options);
             $this->assertInstanceOf(SearchResult::class, $expected);
@@ -2808,8 +2808,8 @@ class IndexTest extends TestCase
                 'id'     => $id,
                 // Documents of the rare colour hold the word once, in texts of different lengths.
                 'title'  => $rare
-                    ? 'jurk ' . str_repeat('model ', 1 + intdiv($id, 20) * 7 % 12)
-                    : str_repeat('jurk ', 3 + $id % 4) . 'model',
+                    ? 'coat ' . str_repeat('model ', 1 + intdiv($id, 20) * 7 % 12)
+                    : str_repeat('coat ', 3 + $id % 4) . 'model',
                 'colour' => $rare ? 'red' : 'blue',
             ];
         }
@@ -2826,8 +2826,8 @@ class IndexTest extends TestCase
         $capped = new Index($this->dbPath, config: new Config(
             limits: new Limits(candidatesPerWord: 3),
         ), readonly: true);
-        $expected = $exact->search('jurk', $options);
-        $result   = $capped->search('jurk', $options);
+        $expected = $exact->search('coat', $options);
+        $result   = $capped->search('coat', $options);
 
         $this->assertSame(12, $expected->totalHits);
         $this->assertSame(12, $result->totalHits);
@@ -2859,7 +2859,7 @@ class IndexTest extends TestCase
         for ($id = 1; $id <= 90; $id++) {
             $docs[] = [
                 'id'     => $id,
-                'title'  => str_repeat($id % 5 === 0 ? 'jurken ' : 'jurk ', 1 + $id % 4) . "model {$id}",
+                'title'  => str_repeat($id % 5 === 0 ? 'coats ' : 'coat ', 1 + $id % 4) . "model {$id}",
                 'colour' => $id % 4 === 0 ? 'red' : ($id % 9 === 0 ? 'green' : 'blue'),
                 'sizes'  => $id % 5 === 0 ? ['big', 'wide'] : ['small'],
                 'price'  => $id,
@@ -2886,7 +2886,7 @@ class IndexTest extends TestCase
         }
         $matching = array_filter($docs, fn(array $d): bool => $d['id'] !== 84 && $d['id'] !== 90
             && $passes($d)
-            && ($asYouType || !str_contains($d['title'], 'jurken')));
+            && ($asYouType || !str_contains($d['title'], 'coats')));
         $this->assertSame(self::sorted(array_column($matching, 'id')), self::sorted($ids));
         $this->assertSame([count($matching)], array_values(array_unique($totals)));
         // The ranked candidates come first (at most 4 x candidatesPerWord are scored); the
@@ -2910,49 +2910,49 @@ class IndexTest extends TestCase
     {
         $sizes = static fn(array $d): array => is_array($d['sizes']) ? $d['sizes'] : [];
         return [
-            'one term'              => ['jurk', false, [], static fn(array $d): bool => true],
-            'prefix of two terms'   => ['jur', true, [], static fn(array $d): bool => true],
+            'one term'              => ['coat', false, [], static fn(array $d): bool => true],
+            'prefix of two terms'   => ['coa', true, [], static fn(array $d): bool => true],
             'word walk with filter' => [
-                'jurk',
+                'coat',
                 false,
                 ['colour' => 'blue'],
                 static fn(array $d): bool => $d['colour'] === 'blue',
             ],
             'listed from a value' => [
-                'jurk',
+                'coat',
                 false,
                 ['colour' => 'red'],
                 static fn(array $d): bool => $d['colour'] === 'red',
             ],
             'listed from a value list' => [
-                'jurk',
+                'coat',
                 false,
                 ['colour' => ['red', 'green']],
                 static fn(array $d): bool => $d['colour'] !== 'blue',
             ],
             // Both values of a document's key: the document comes once.
             'listed from a list on a multi-valued key' => [
-                'jur',
+                'coa',
                 true,
                 ['sizes' => ['big', 'wide']],
                 static fn(array $d): bool => in_array('big', $sizes($d), true),
             ],
             // Documents 20, 40, … hold both values: once each.
             'listed from a group of values' => [
-                'jur',
+                'coa',
                 true,
                 Filter::any(['colour' => 'red'], ['sizes' => 'big']),
                 static fn(array $d): bool => $d['colour'] === 'red' || in_array('big', $sizes($d), true),
             ],
             'listed from a group with a second condition' => [
-                'jur',
+                'coa',
                 true,
                 Filter::any(['colour' => 'red', 'sizes' => 'small'], ['sizes' => 'wide']),
                 static fn(array $d): bool => ($d['colour'] === 'red' && in_array('small', $sizes($d), true))
                     || in_array('wide', $sizes($d), true),
             ],
             'word walk with a range' => [
-                'jur',
+                'coa',
                 true,
                 ['price' => FacetRange::between(30.0, 55.0)],
                 static fn(array $d): bool => $d['price'] >= 30 && $d['price'] <= 55,
@@ -12945,11 +12945,11 @@ class IndexTest extends TestCase
     public static function multiWordQueries(): array
     {
         return [
-            'two words'      => ['jurk model'],
-            'three words'    => ['jurk model rood'],
-            'a typo'         => ['jurk modle'],
-            'a rare word'    => ['jurk rood katoen'],
-            'a quoted word'  => ['"jurk model" rood'],
+            'two words'      => ['coat model'],
+            'three words'    => ['coat model navy'],
+            'a typo'         => ['coat modle'],
+            'a rare word'    => ['coat navy cotton'],
+            'a quoted word'  => ['"coat model" navy'],
         ];
     }
 
@@ -12960,7 +12960,7 @@ class IndexTest extends TestCase
     #[DataProvider('multiWordQueries')]
     public function testPagesOfAMultiWordSearchShowEachDocumentOnce(string $query): void
     {
-        $words = ['jurk' => 90, 'model' => 60, 'rood' => 45, 'modle' => 15, 'katoen' => 15];
+        $words = ['coat' => 90, 'model' => 60, 'navy' => 45, 'modle' => 15, 'cotton' => 15];
         $docs  = [];
         mt_srand(3);
         for ($id = 1; $id <= 900; $id++) {
@@ -12970,7 +12970,7 @@ class IndexTest extends TestCase
                     $text .= str_repeat("{$word} ", mt_rand(1, 4));
                 }
             }
-            $docs[] = ['id' => $id, 'text' => $text . str_repeat('vul ', mt_rand(0, 25))];
+            $docs[] = ['id' => $id, 'text' => $text . str_repeat('pad ', mt_rand(0, 25))];
         }
         $index = new Index($this->dbPath, force: true, config: new Config(
             limits: new Limits(candidatesPerWord: 25, totalHits: 2000),
@@ -12995,7 +12995,7 @@ class IndexTest extends TestCase
     {
         $docs = [];
         for ($id = 1; $id <= 300; $id++) {
-            $docs[] = ['id' => $id, 'text' => 'jurk model ' . str_repeat('vul ', $id % 7), 'rank' => 301 - $id];
+            $docs[] = ['id' => $id, 'text' => 'coat model ' . str_repeat('pad ', $id % 7), 'rank' => 301 - $id];
         }
         $index = new Index($this->dbPath, force: true, config: new Config(
             limits: new Limits(candidatesPerWord: 10),
@@ -13004,7 +13004,7 @@ class IndexTest extends TestCase
         ));
         $index->insert($docs);
 
-        $page = $index->search('jurk model', new SearchOptions(asYouType: false, limit: 300, sort: ['rank:asc']));
+        $page = $index->search('coat model', new SearchOptions(asYouType: false, limit: 300, sort: ['rank:asc']));
 
         $this->assertSame(range(300, 1), $page->getIds());
     }
