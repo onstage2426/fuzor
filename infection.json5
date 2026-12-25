@@ -67,6 +67,8 @@
         },
         "DecrementInteger": {
             "ignoreSourceCodeByRegex": [
+                "\\. implode\\(',', array_fill\\(0, \\$n, '\\(\\?,\\?,\\?\\)'\\)\\)",
+                "'WITH delta\\(id, hits, docs\\) AS \\(VALUES ' \\. implode\\(',', array_fill\\(0, \\$n, '\\(\\?,\\?,\\?\\)'\\)\\) \\. '\\)",
                 "\\$purged \\= 0;",
                 "\\$placeholders \\= implode\\(',', array_fill\\(0, count\\(\\$chunk\\), '\\(\\?,\\?\\)'\\)\\);",
                 "\\$doc    \\= json_decode\\(\\(string\\) \\$data, true, 512, JSON_THROW_ON_ERROR\\);",
@@ -113,6 +115,8 @@
         },
         "IncrementInteger": {
             "ignoreSourceCodeByRegex": [
+                "\\. implode\\(',', array_fill\\(0, \\$n, '\\(\\?,\\?,\\?\\)'\\)\\)",
+                "'WITH delta\\(id, hits, docs\\) AS \\(VALUES ' \\. implode\\(',', array_fill\\(0, \\$n, '\\(\\?,\\?,\\?\\)'\\)\\) \\. '\\)",
                 "\\$placeholders \\= implode\\(',', array_fill\\(0, count\\(\\$chunk\\), '\\(\\?,\\?\\)'\\)\\);",
                 "\\$doc    \\= json_decode\\(\\(string\\) \\$data, true, 512, JSON_THROW_ON_ERROR\\);",
                 "if \\(self\\:\\:isClassInGroup\\(0, \\$group\\)\\) \\{",
@@ -160,6 +164,7 @@
         "NotIdenticalNotEqual": {
             "ignoreSourceCodeByRegex": [
                 "if \\(\\$existing \\!\\=\\= \\[\\]\\) \\{",
+                "if \\(\\$groupTokens \\!\\=\\= \\[\\]\\) \\{",
                 "if \\(\\$newLength \\!\\=\\= \\$oldLengths\\[\\$id\\]\\) \\{",
                 "if \\(\\$existingIds \\!\\=\\= \\[\\]\\) \\{",
                 "found\\:        \\$rows \\!\\=\\= \\[\\],",

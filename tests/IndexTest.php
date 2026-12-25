@@ -2333,6 +2333,20 @@ class IndexTest extends TestCase
         $this->assertSame([2], $index->search('sedam', new SearchOptions(asYouType: false))->getIds());
     }
 
+    public function testEquallyCloseTypoMatchesKeepTheMoreFrequentWordAtTheCap(): void
+    {
+        $index = new Index($this->dbPath, config: new Config(fuzzyMaxExpansions: 1));
+        $index->insert([
+            ['id' => 1, 'title' => 'shirts'],
+            ['id' => 2, 'title' => 'shirts'],
+            ['id' => 3, 'title' => 'shirks'],
+        ]);
+
+        // 'shirss' is one typo from both words; 'shirts' has more hits, though 'shirks' sorts first.
+        $result = $index->search('shirss', new SearchOptions(asYouType: false));
+        $this->assertEqualsCanonicalizing([1, 2], $result->getIds());
+    }
+
     /** @return iterable<string, array{0: int, 1: int}> */
     public static function invalidTypoWordSizes(): iterable
     {

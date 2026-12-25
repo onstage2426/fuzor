@@ -25,8 +25,6 @@ final readonly class Limits
          * documents is read and ranked exactly, and so is a first word in at most that many
          * documents; above that the ranking is approximate (SearchResult::$exhaustive false).
          * Higher = more exact pages on broad queries, lower = faster.
-         *
-         * @infection-ignore-all DecrementInteger,IncrementInteger: default value; only moves the cap
          */
         public int $candidatesPerWord = 500,
         /**
@@ -35,8 +33,6 @@ final readonly class Limits
          * documents match (SearchResult::$approximateFacets). Counts with no filter and no query
          * are always exact. Counting costs about 0.6–1 µs per document, so the default bounds it
          * near 50 ms per facet group.
-         *
-         * @infection-ignore-all DecrementInteger,IncrementInteger: default value; mutations only move the cap
          */
         public int $facetCountDocs = 50_000,
         /**
@@ -45,8 +41,6 @@ final readonly class Limits
          * is then true, so a UI can show "1000+"). Applies to search(), searchBoolean() and a
          * browse (empty query); facet counts are not affected. A search counts its matches up to
          * this number, so a larger value costs more on broad queries.
-         *
-         * @infection-ignore-all DecrementInteger,IncrementInteger: default value; mutations only move the cap
          */
         public int $totalHits = 1_000,
     ) {

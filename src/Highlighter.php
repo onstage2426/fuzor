@@ -127,7 +127,7 @@ final readonly class Highlighter
         $asciiAlts = [];
 
         foreach ($tokens as $token) {
-            /** @infection-ignore-all tokenizer strips all regex special chars from tokens; preg_quote is defensive but untestable via public API */
+            /** @infection-ignore-all PregQuote: tokens hold only word characters, none of them special in a pattern */
             $quoted = preg_quote($token, '/');
             if (Tokenizer::isNgramToken($token)) {
                 $ngramAlts[] = $quoted;
@@ -140,7 +140,7 @@ final readonly class Highlighter
         if ($this->asYouType && $asciiAlts !== [] && !Tokenizer::isNgramToken($tokens[count($tokens) - 1])) {
             $lastIdx = count($asciiAlts) - 1;
             $asciiAlts[$lastIdx] .= self::WORD_CHARS . '*';
-            /** @infection-ignore-all word-boundary lookahead makes alternation order irrelevant; moving prefix first is style only */
+            /** @infection-ignore-all IncrementInteger|UnwrapArraySplice|FunctionCallRemoval: each alternative ends at a word boundary, so order and repeats do not matter */
             array_unshift($asciiAlts, array_splice($asciiAlts, $lastIdx, 1)[0]);
         }
 
@@ -149,7 +149,7 @@ final readonly class Highlighter
         // CJK/Thai tokens: plain substring match, as word boundaries would block all matches
         // because every character in these scripts is \p{L}.
         if ($ngramAlts !== []) {
-            /** @infection-ignore-all non-capturing group wrapper has no effect on match results; alternation works identically without it */
+            /** @infection-ignore-all Concat: the group around the alternatives does not change what they match */
             $parts[] = '(?:' . implode('|', $ngramAlts) . ')';
         }
 

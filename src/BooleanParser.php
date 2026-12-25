@@ -77,12 +77,12 @@ final class BooleanParser
     private static function expressionPriority(string $operator): int
     {
         return match ($operator) {
-            /** @infection-ignore-all MatchArmRemoval|DecrementInteger: removing the '|' arm or setting it to 0 is equivalent because '|' is only compared against itself (1>=1 → 0>=0) or '&'/'~' (1>=2/3 → 0>=2/3, both false); Shunting-Yard output is unchanged */
+            /** @infection-ignore-all MatchArmRemoval|DecrementInteger: '|' at 0 or 1 orders the same against itself, '&' and '~' */
             '|'     => 1,
             '&'     => 2,
-            /** @infection-ignore-all IncrementInteger: raising '~' to 4 preserves strict highest priority (4>2>1); Shunting-Yard output is unchanged */
+            /** @infection-ignore-all IncrementInteger: '~' at 4 is still the highest */
             '~'     => 3,
-            /** @infection-ignore-all DecrementInteger|IncrementInteger: default covers '(' which is guarded by the $top!=='(' check before priority is consulted; all other unknowns are non-operators and never reach the stack */
+            /** @infection-ignore-all DecrementInteger|IncrementInteger: only '(' and non-operators reach the default, and '(' is checked first */
             default => 0,
         };
     }
@@ -117,7 +117,6 @@ final class BooleanParser
         // into its leading '-' (group 1) and the rest (group 2) when the rest can hold a search
         // term, or the '-' of a negated group (group 3). A run with nothing searchable ("-",
         // "+", "…") matches the last alternative and leaves group 2 empty.
-        /** @infection-ignore-all MBString: lowercasing only affects word tokens; operator characters are ASCII */
         preg_match_all(
             '/[|&~()]|(-*)([^\s|&~()]*[\p{L}\p{N}\p{Pc}@][^\s|&~()]*)|(-+)(?=\()|[^\s|&~()]+/u',
             mb_strtolower($expression, 'UTF-8'),

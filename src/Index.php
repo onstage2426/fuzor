@@ -650,7 +650,6 @@ final class Index implements \Countable
         if (self::$platformChecked) {
             return;
         }
-        /** @infection-ignore-all a 32-bit PHP cannot be simulated in the tests */
         if (PHP_INT_SIZE < 8) {
             throw new FuzorException('Fuzor needs a 64-bit PHP; this one has ' . (PHP_INT_SIZE * 8) . '-bit integers.');
         }
@@ -676,7 +675,6 @@ final class Index implements \Countable
 
     public function __destruct()
     {
-        /** @infection-ignore-all MethodCallRemoval: GC-driven; no observable test hook for destructor timing */
         $this->close();
     }
 
@@ -726,7 +724,7 @@ final class Index implements \Countable
     public static function exists(string $path): bool
     {
         $dir = realpath(dirname($path));
-        /** @infection-ignore-all ReturnRemoval: without this return $dir is false; string concat yields '/<basename>' which file_exists() also returns false for, producing identical behaviour via the next guard */
+        /** @infection-ignore-all ReturnRemoval: without it the path becomes '/<basename>', which the next check also rejects */
         if ($dir === false) {
             return false;
         }
@@ -866,7 +864,6 @@ final class Index implements \Countable
         // In the callback path the existing index is no longer needed; null it so
         // finally{} below is a no-op and phpstan can narrow $existing in the else arm.
         if ($callback !== null) {
-            /** @infection-ignore-all MethodCallRemoval: resource cleanup; GC closes the connection if skipped, no observable effect on the rebuild outcome */
             $existing?->close();
             $existing = null;
         }
@@ -1026,7 +1023,6 @@ final class Index implements \Countable
      */
     private static function claimTempPath(string $resolved): array
     {
-        /** @infection-ignore-all DecrementInteger|IncrementInteger|ConcatOperandRemoval|Concat: temp path construction details; any unique path in the same directory produces identical rename semantics */
         $tmp  = $resolved . '.tmp-' . bin2hex(random_bytes(4));
         $lock = @fopen($tmp . '.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) {
@@ -1077,7 +1073,6 @@ final class Index implements \Countable
         foreach (['-wal', '-shm', '-journal'] as $suffix) {
             @unlink($tmp . $suffix);
         }
-        /** @infection-ignore-all Throw_: rename() returns false only on OS-level failure (permissions); not reproducible in unit tests without filesystem mocking */
         if (!rename($tmp, $version)) {
             throw new IOException("Failed to move the new index into place at {$version}.");
         }
@@ -1091,9 +1086,7 @@ final class Index implements \Countable
 
         // No symlinks on this filesystem: replace the file itself. Not safe against a writer
         // in another process that still has the old file open (see docs/operations.md).
-        /** @infection-ignore-all MethodCallRemoval,Throw_: only reached where symlink() fails (Windows, some network mounts); not reproducible in the Linux test suite */
         @unlink($link);
-        /** @infection-ignore-all Throw_: see above */
         if (!rename($version, $resolved)) {
             throw new IOException("Failed to atomically replace index at {$resolved}.");
         }
@@ -1377,9 +1370,7 @@ final class Index implements \Countable
         $this->resetConnectionCaches();
         // page_size must be set before any data is written; ignored on existing files.
         // 16 384 bytes (4× default) reduces B-tree depth for multi-GB doclist tables.
-        /** @infection-ignore-all MethodCallRemoval: page_size pragma affects only on-disk structure, not query correctness */
         $pdo->exec('PRAGMA page_size = 16384');
-        /** @infection-ignore-all MethodCallRemoval: applyPragmas sets WAL/cache/case_sensitive_like; all terms are stored/queried in lowercase so LIKE correctness is unaffected without it */
         $this->applyPragmas();
 
         $pdo->exec(
@@ -1402,11 +1393,9 @@ final class Index implements \Countable
                 PRIMARY KEY (term_id, doc_id)
             ) WITHOUT ROWID, STRICT"
         );
-        /** @infection-ignore-all MethodCallRemoval: doc_id_index is a performance index; DELETE-by-doc_id still works via full scan */
         $pdo->exec("CREATE INDEX IF NOT EXISTS 'main'.'doc_id_index' ON doclist ('doc_id');");
         // Covers ORDER BY hit_count DESC LIMIT N for single- and multi-term fetches;
         // allows the planner to stop at the LIMIT without a temp-B-tree sort pass.
-        /** @infection-ignore-all MethodCallRemoval: doclist_term_hitcount is a performance index; queries still return correct results via a temp sort */
         $pdo->exec("CREATE INDEX IF NOT EXISTS 'main'.'doclist_term_hitcount' ON doclist (term_id, hit_count DESC);");
 
         $pdo->exec(
@@ -1422,7 +1411,6 @@ final class Index implements \Countable
         $pdo->exec("CREATE TABLE IF NOT EXISTS deleted_docs (doc_id INTEGER PRIMARY KEY) STRICT");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT");
-        /** @infection-ignore-all MethodCallRemoval: skipping this INSERT leaves total_documents/avg_doc_length rows absent; adjustStats UPDATEs hit 0 rows but keep infoCache correct for the current connection, so single-connection tests are unaffected; only a close+reopen would expose stale DB state */
         $pdo->exec("INSERT INTO info (key, value) VALUES ('total_documents', 0), ('avg_doc_length', 0)");
 
         $stmt = $pdo->prepare("INSERT INTO info (key, value) VALUES ('stemmer', ?), ('stemmer_id', ?)");
@@ -1436,7 +1424,6 @@ final class Index implements \Countable
                 PRIMARY KEY (term_id, doc_id, position)
             ) WITHOUT ROWID, STRICT"
         );
-        /** @infection-ignore-all MethodCallRemoval: positions_doc_id is a performance index; DELETE-by-doc_id still works via full scan */
         $pdo->exec("CREATE INDEX IF NOT EXISTS 'main'.'positions_doc_id' ON positions ('doc_id');");
 
         if ($store) {
@@ -1535,7 +1522,6 @@ final class Index implements \Countable
                 PRIMARY KEY (key_id, sort_key, doc_id)
             ) WITHOUT ROWID, STRICT"
         );
-        /** @infection-ignore-all MethodCallRemoval: sort_keys_doc_id is a performance index; DELETE-by-doc_id still works via full scan */
         $pdo->exec("CREATE INDEX IF NOT EXISTS 'main'.'sort_keys_doc_id' ON sort_keys (doc_id)");
         // field_names: one row per searchable field name (~2–10 entries; fully cached in PHP).
         $pdo->exec(
@@ -1608,7 +1594,6 @@ final class Index implements \Countable
             options: $this->readonly ? [\Pdo\Sqlite::ATTR_OPEN_FLAGS => \Pdo\Sqlite::OPEN_READONLY] : [],
         );
         $this->resetConnectionCaches();
-        /** @infection-ignore-all MethodCallRemoval: applyPragmas sets WAL/cache/case_sensitive_like; all terms are stored/queried in lowercase so LIKE correctness is unaffected without it */
         $this->applyPragmas();
 
         $pdo   = $this->connection();
@@ -1812,9 +1797,7 @@ final class Index implements \Countable
             // Update query-planner statistics for tables whose row counts have changed
             // since the last ANALYZE run. The 0x10002 mask = check all tables (0x10000)
             // + run ANALYZE where stale (0x0002). No-ops when statistics are current.
-            /** @infection-ignore-all MethodCallRemoval: optimize updates sqlite_stat1; omitting leaves the query planner without fresh statistics */
             $this->pdo?->exec('PRAGMA optimize=0x10002');
-            /** @infection-ignore-all MethodCallRemoval: SQLite triggers WAL checkpointing automatically on connection close; explicit TRUNCATE is a performance hint */
             $this->pdo?->exec('PRAGMA wal_checkpoint(TRUNCATE)');
         }
         $this->pdo = null;
@@ -1857,7 +1840,6 @@ final class Index implements \Countable
     {
         clearstatcache(true, $this->path);
         $stat = @stat($this->path);
-        /** @infection-ignore-all ArrayItemRemoval,FalseValue: identity fields only affect rotation detection sensitivity, exercised in reopenIfChanged tests */
         $this->fileIdentity = $stat === false ? null : ['dev' => $stat['dev'], 'ino' => $stat['ino']];
     }
 
@@ -1969,7 +1951,6 @@ final class Index implements \Countable
     {
         $total  = is_countable($documents) ? count($documents) : 0;
         $chunks = self::chunked($documents, $this->config->insertChunkSize);
-        /** @infection-ignore-all ReturnRemoval: empty batch produces no SQL writes; adjustStats(0,0) is a no-op when no tokens are processed */
         if (!$chunks->valid()) {
             return;
         }
@@ -1990,7 +1971,6 @@ final class Index implements \Countable
         $probe        = $pdo->query('SELECT 1 FROM doclist LIMIT 1');
         assert($probe !== false);
         $indexIsEmpty = $probe->fetchColumn() === false;
-        /** @infection-ignore-all MethodCallRemoval: closeCursor is resource cleanup; leaving cursor open is harmless in WAL mode */
         $probe->closeCursor();
 
         // The first chunk is checked before anything is written or dropped, as a one-chunk
@@ -2002,7 +1982,7 @@ final class Index implements \Countable
         // collide with its old term-index rows.
         $this->wrapInTransaction(function (): void {
             if ($this->hasDeleted()) {
-                /** @infection-ignore-all MethodCallRemoval: every chunk purges its own IDs again (purgeDeletedAmong()); this purge only runs while the doc_id indexes still exist */
+                /** @infection-ignore-all MethodCallRemoval: each chunk purges its own IDs again (purgeDeletedAmong()) */
                 $this->purgeDeleted();
             }
         });
@@ -2016,19 +1996,15 @@ final class Index implements \Countable
         // load costs more than a single post-insert sequential scan. Below 1 000 docs on a
         // non-empty index, per-row maintenance is cheaper than a full doclist rebuild. An input
         // longer than one chunk counts as large: its length is not known up front.
-        /** @infection-ignore-all GreaterThanOrEqualTo,GreaterThanOrEqualToNegotiation,LogicalOr,LogicalOrAllSubExprNegation,LogicalOrNegation,LogicalOrSingleSubExprNegation: all mutations of this condition only affect whether secondary indexes are dropped/rebuilt; correctness is unaffected */
         $dropIndexes = $indexIsEmpty || $more || count($first) >= 1_000;
 
         // Bulk-import pragma overrides: restored in the finally block.
-        /** @infection-ignore-all MethodCallRemoval: bulk-import pragma overrides are performance tuning only; correctness is unaffected */
         $this->applyBulkPragmas();
 
         // Drop indexes after applyBulkPragmas() so the DROP sees the same WAL state as
         // the subsequent INSERT. Dropping before the bulk pragmas are active risks a
         // "database table is locked" race on concurrent insertMany() calls.
-        /** @infection-ignore-all IfNegation: inverting $dropIndexes only affects whether indexes are dropped; correctness is unaffected */
         if ($dropIndexes) {
-            /** @infection-ignore-all MethodCallRemoval: dropping secondary indexes before bulk INSERT is a performance optimisation; correctness unaffected */
             $pdo->exec('
                 DROP INDEX IF EXISTS doclist_term_hitcount;
                 DROP INDEX IF EXISTS doc_id_index;
@@ -2038,7 +2014,6 @@ final class Index implements \Countable
                 DROP INDEX IF EXISTS sort_keys_doc_id;
             ');
         }
-        /** @infection-ignore-all UnwrapFinally: removing the try-finally wrapper only affects exception safety of the pragma restore; on the success path the behaviour is identical */
         try {
             $this->wrapInTransaction(function () use (&$first, $firstIds, $chunks, $more, $progress, $total): void {
                 // One chunk at a time (Config::$insertChunkSize): Phase 1 and Phase 2 per chunk,
@@ -2107,9 +2082,7 @@ final class Index implements \Countable
         } finally {
             // Rebuild dropped indexes from the completed dataset while bulk-load pragmas
             // are still active (large cache + synchronous=OFF).
-            /** @infection-ignore-all IfNegation: inverting $dropIndexes only affects whether indexes are rebuilt; correctness is unaffected */
             if ($dropIndexes) {
-                /** @infection-ignore-all MethodCallRemoval: rebuilding secondary indexes is a performance step; correctness is unaffected */
                 $pdo->exec('
                     CREATE INDEX IF NOT EXISTS doc_id_index ON doclist (doc_id);
                     CREATE INDEX IF NOT EXISTS doclist_term_hitcount ON doclist (term_id, hit_count DESC);
@@ -2122,7 +2095,6 @@ final class Index implements \Countable
                 ');
                 $pdo->exec('CREATE INDEX IF NOT EXISTS sort_keys_doc_id ON sort_keys (doc_id);');
             }
-            /** @infection-ignore-all MethodCallRemoval: restoring pragmas after bulk load is a performance step; the next connection will re-apply from applyPragmas() */
             $this->restoreNormalPragmas();
             // Release bulk-load statements so they don't stay open as SQLite tracked-statements
             // during subsequent single-doc insert() transactions.
@@ -2173,7 +2145,6 @@ final class Index implements \Countable
             if (isset($ids[$id])) {
                 throw new QueryException("Duplicate id {$id} at index {$at}.");
             }
-            /** @infection-ignore-all TrueValue: isset() returns true for any non-null value including false; both true and false mark the slot as occupied */
             $ids[$id] = true;
         }
         $ids = array_keys($ids);
@@ -2205,7 +2176,6 @@ final class Index implements \Countable
             if ($exists) {
                 throw new QueryException("Document {$id} already exists. Use update() to replace it.");
             }
-            /** @infection-ignore-all MethodCallRemoval: closeCursor is a resource-management call; omitting it leaves the cursor open but does not affect WAL-mode write correctness */
             $check->closeCursor();
             $this->purgeDeletedAmong([$id]);
 
@@ -2304,7 +2274,7 @@ final class Index implements \Countable
         // Single document: use the lightweight single-doc path to avoid bulk pragma overhead.
         if (!$more && count($first) === 1) {
             $this->replaceOne($first[0], $strict);
-            /** @infection-ignore-all ReturnRemoval: the bulk path writes a single document the same way; the single-document path only skips the bulk pragmas */
+            /** @infection-ignore-all ReturnRemoval: the bulk path writes one document the same way, with the bulk pragmas */
             return;
         }
 
@@ -2312,7 +2282,7 @@ final class Index implements \Countable
 
         $this->bulkStmtCache = [];
 
-        /** @infection-ignore-all MethodCallRemoval: bulk-load pragma overrides are performance tuning only; correctness is unaffected */
+        /** @infection-ignore-all MethodCallRemoval: the bulk pragmas change speed and durability, not the rows written */
         $this->applyBulkPragmas();
 
         try {
@@ -2338,7 +2308,7 @@ final class Index implements \Countable
                 }
 
                 // Only truly new documents change the document count.
-                /** @infection-ignore-all NotIdentical: diverges only when docDelta≠0 and lengthDelta=0, which requires new docs with zero tokens, impossible in practice */
+                /** @infection-ignore-all NotIdentical|NotIdenticalNotEqual|DecrementInteger: both deltas are ints, and the document count only changes with the length */
                 if ($docDelta !== 0 || $lengthDelta !== 0) {
                     $this->adjustStats($docDelta, $lengthDelta);
                 }
@@ -2886,7 +2856,6 @@ final class Index implements \Countable
     public function count(): int
     {
         $this->checkDataVersion();
-        /** @infection-ignore-all DecrementInteger|IncrementInteger: ?? fallback is only reached on a corrupt/missing info table row; all writes keep total_documents consistent, so this path is unreachable in tests */
         return max(0, (int) ($this->getInfoValues(['total_documents'])['total_documents'] ?? 0));
     }
 
@@ -2925,7 +2894,7 @@ final class Index implements \Countable
             $matchType = match (true) {
                 $rows === []                                                     => MatchType::None,
                 isset($rows[0]['distance'])                                      => MatchType::Fuzzy,
-                /** @infection-ignore-all LogicalAnd: non-last words are always exact matches (wordlist lookup uses isLastWord=false), so term===processed; neither && mutation fires on real data */
+                /** @infection-ignore-all LogicalAnd|NotIdenticalNotEqual: a word before the last is matched exactly, so its first term is the word */
                 $isLast && $rows[0]['term'] !== $processed                       => MatchType::Prefix,
                 default                                                          => MatchType::Exact,
             };
@@ -2973,7 +2942,6 @@ final class Index implements \Countable
             totalDocuments:  (int) ($indexInfo['total_documents'] ?? 0),
             avgDocLength:    (float) ($indexInfo['avg_doc_length'] ?? 0),
             tokens:          $tokens,
-            /** @infection-ignore-all Concat|ConcatOperandRemoval: '|' prepend is the OR identity; '|' . $phrase and $phrase . '|' both yield identical postfix because '|' is always the last operator popped */
             // searchBoolean() reads '-' as its own NOT, so its postfix covers the whole query.
             booleanPostfix:  $this->withoutStopWords(BooleanParser::toPostfix(
                 '|' . $this->filterQueryTokens(self::splitNegatedPhrases($phrase)['phrase'])['free_phrase']
@@ -3108,18 +3076,14 @@ final class Index implements \Countable
         $docContribTermIds = [];
 
         $info           = $this->getInfoValues(['total_documents', 'avg_doc_length']);
-        /** @infection-ignore-all DecrementInteger|IncrementInteger|CastInt: fallback 0 is used only on a corrupt/empty DB; all writes keep info consistent, so this path is unreachable in tests */
         $totalDocuments = (int) ($info['total_documents'] ?? 0);
-        /** @infection-ignore-all DecrementInteger|IncrementInteger|Coalesce|CastFloat: fallback 0 is guarded by max(1.0,…) below; mutations produce the same clamped value; unreachable on a healthy index */
         $avgdl          = max(1.0, (float) ($info['avg_doc_length'] ?? 0));
         $k1             = $this->config->k1;
         $b              = $this->config->b;
         $lastIndex      = count($keywords) - 1;
         // These two BM25 denominator constants do not depend on per-keyword IDF; hoist
         // them outside the loop to avoid recomputing on every keyword iteration.
-        /** @infection-ignore-all Multiplication: k1_1mb is a pre-loop constant; mutating it uniformly shifts all docs' denominators, preserving relative BM25 ranking for any single-term query */
         $k1_1mb    = $k1 * (1.0 - $b);   // k1 * (1 - b): denominator constant
-        /** @infection-ignore-all Multiplication|Division: k1b_avgdl is the length-normalisation scale; mutations change score magnitudes but preserve relative ordering for uniform-term-frequency distributions */
         $k1b_avgdl = $k1 * $b / $avgdl;  // k1 * b / avgdl: length-norm scale
 
         /** @var list<list<int>> $termGroups  keyword_index → matched term IDs, for proximity ranking */
@@ -3140,18 +3104,15 @@ final class Index implements \Countable
                     array_push($word, ...$synRows);
                 }
             }
-            /** @infection-ignore-all IncrementInteger,Ternary: numDocs feeds BM25 scoring only; for single-term prefix results array_sum equals word[0]['num_docs'] */
             $df = count($word) === 1 ? $word[0]['num_docs'] : array_sum(array_column($word, 'num_docs'));
             // Smoothed BM25 IDF, log((N + 1) / (df + 0.5)): positive only while df <= N, so df is
             // capped at N. It can exceed N when prefix expansions are summed (a document counted
             // once per matching term) and while deleted documents are not purged (see delete()).
             $idfDf = min($df, $totalDocuments);
-            /** @infection-ignore-all IncrementInteger|Minus|Plus|Division: IDF mutations monotonically shift all per-term scores by the same factor; relative document ordering is preserved for any single-term query */
             $idf      = log(1 + ($totalDocuments - $idfDf + 0.5) / ($idfDf + 0.5));
             $groups[] = [
                 'words'     => $word,
                 'termIds'   => array_column($word, 'id'),
-                /** @infection-ignore-all DecrementInteger|IncrementInteger|Plus|Multiplication: idfK1p1 is a per-term scalar; mutating k1+1 uniformly rescales every doc's contribution for that term, preserving relative ranking */
                 'idfK1p1'   => $idf * ($k1 + 1),
                 'df'        => $df,
                 'truncated' => $df > $this->config->limits->candidatesPerWord,
@@ -3344,7 +3305,6 @@ final class Index implements \Countable
                     if (!isset($matched[$docId]) || $typos < $matched[$docId]) {
                         $matched[$docId] = $typos;
                     }
-                    /** @infection-ignore-all OneZeroFloat: ?? 0.0 is the additive identity; the fallback only applies on first encounter of a docId which always has score 0 before accumulation */
                     $docScores[$docId]     = ($docScores[$docId] ?? 0.0) + $score;
                     $groupTermIds[$termId] = true;
                     if ($useFieldBoosts) {
@@ -3745,7 +3705,6 @@ final class Index implements \Countable
             }
         }
 
-        /** @infection-ignore-all DecrementInteger: $total is count(); -1 is impossible, so the guard fires identically for any realistic input */
         if ($total === 0 && !($candidatesCapped && $distinct !== null)) {
             return new SearchResult(
                 ids: [],
@@ -4070,7 +4029,6 @@ final class Index implements \Countable
         // OR with an empty set is the identity, so it does not affect the result.
         // Use free_phrase (quotes stripped, words left in place) so BooleanParser's
         // space→& replacement does not break quoted phrases.
-        /** @infection-ignore-all ConcatOperandRemoval: '|' prefix is the OR identity; removing it or appending instead yields identical postfix because '|' is always the lowest-priority operator */
         [$postfix, $lastTerm] = BooleanParser::toPostfix('|' . $parsed['free_phrase']);
         $postfix = $this->withoutStopWords($postfix);
         if (!in_array($lastTerm, $postfix, true)) {
@@ -4154,18 +4112,18 @@ final class Index implements \Countable
                     /** @var array{__not__: BooleanEntry} $negated */
                     [$positive, $negated] = $rightNot ? [$left, $right] : [$right, $left];
                     $kept    = $ids($positive);
-                    /** @infection-ignore-all UnwrapArrayValues: array_diff preserves keys from first arg; array_values ensures list<int> contract for downstream array_slice/assertContains; keys are integer so assertContains still passes without reindex, making this a silent correctness issue rather than a detectable test failure */
+                    /** @infection-ignore-all UnwrapArrayValues: only the keys change; the IDs are read as a set */
                     $stack[] = array_values(array_diff($kept, $this->docsMatching($kept, $negated['__not__'])));
                 } else {
                     // AND: intersection of both sides (C-native, O(n log n)).
-                    /** @infection-ignore-all UnwrapArrayValues: array_intersect preserves keys from the first arg; array_values is needed to guarantee a list<int> */
+                    /** @infection-ignore-all UnwrapArrayValues: only the keys change; the IDs are read as a set */
                     $stack[] = array_values(array_intersect($ids($left), $ids($right)));
                 }
             } elseif ($token === '|') {
                 // OR: merge both sides and deduplicate (preserves first-seen / popularity order).
                 $right = array_pop($stack) ?? null;
                 $left  = array_pop($stack) ?? null;
-                /** @infection-ignore-all UnwrapArrayUnique|UnwrapArrayValues: array_unique removes duplicate doc IDs that can appear when a term is OR'd with itself; array_values ensures sequential keys; assertContains tests pass regardless of key gaps, so the mutation is not detectable without key-sensitive assertions */
+                /** @infection-ignore-all UnwrapArrayValues: only the keys change; the IDs are read as a set */
                 $stack[] = array_values(array_unique(array_merge($ids($left), $ids($right))));
             } else {
                 $stack[] = $token; // lazy string operand
@@ -6747,7 +6705,7 @@ final class Index implements \Countable
                     $input[$key] = $document[$key];
                 }
             }
-            /** @infection-ignore-all ReturnRemoval: the loop below adds fields outside the searchable set, which can only make an unchanged document look changed (a rewrite with the same rows) */
+            /** @infection-ignore-all ReturnRemoval: fields outside the searchable set can only make an unchanged document look changed */
             return $input;
         }
         foreach ($document as $key => $value) {
@@ -6877,7 +6835,6 @@ final class Index implements \Countable
         int &$length,
         int &$position,
     ): void {
-        /** @infection-ignore-all UnwrapTrim: leading/trailing whitespace in field values is uncommon in tests; trimming is a defensive clean-up step */
         $text = trim($text);
         if ($text === '') {
             return;
@@ -6898,7 +6855,6 @@ final class Index implements \Countable
         if ($stopwords instanceof \Fuzor\Stopwords) {
             $tokens = array_filter($tokens, fn(string $token): bool => !$stopwords->contains($token));
         }
-        /** @infection-ignore-all Assignment: changing += to = only matters for multi-field docs where the same term appears in both fields; single-field tests are unaffected */
         $length += count($tokens);
         if ($this->stemmerImpl instanceof Stemmer && $tokens !== []) {
             $stems = array_combine(array_keys($tokens), $this->stemTokens(array_values($tokens)));
@@ -7033,7 +6989,6 @@ final class Index implements \Countable
                 // Explicitly close the RETURNING cursor so COMMIT is not blocked.
                 $insertStmt->closeCursor();
                 assert($row !== false);
-                /** @infection-ignore-all CastInt: PDO returns string IDs; PHP auto-coerces string-integer array keys to int, making the explicit cast redundant */
                 $id                       = (int) $row['id'];
                 $this->termIdCache[$term] = $id;
                 $termIds[$id]             = $hits;
@@ -7176,13 +7131,10 @@ final class Index implements \Countable
 
             foreach ($termCounts as $term => $hits) {
                 if (isset($wordHits[$term])) {
-                    /** @infection-ignore-all Assignment,PlusEqual: totalHits accumulates across documents; mutation only affects wordlist num_hits (BM25 scoring), not result membership */
                     $wordHits[$term] += $hits;
-                    /** @infection-ignore-all DecrementInteger,Assignment: numDocs tracks distinct documents per term; off-by-one only affects BM25 scoring, not result membership */
                     $wordDocs[$term]++;
                 } else {
                     $wordHits[$term] = $hits;
-                    /** @infection-ignore-all DecrementInteger: numDocs=0 vs 1 on first occurrence only affects BM25 scoring, not result membership */
                     $wordDocs[$term] = 1;
                 }
             }
@@ -7280,12 +7232,10 @@ final class Index implements \Countable
     private function bulkInsertDoclistRows(array $termDocMap, array $termDocFieldMap = []): void
     {
         $pdo = $this->connection();
-        /** @infection-ignore-all FunctionCallRemoval: ksort orders INSERTs by term_id PK for B-tree performance; omitting only degrades write speed */
         ksort($termDocMap);
         $rowCount = 0;
         $params   = [];
         foreach ($termDocMap as $termId => $docs) {
-            /** @infection-ignore-all FunctionCallRemoval: ksort orders by doc_id for clustered PK order; omitting only degrades write speed */
             ksort($docs);
             foreach ($docs as $docId => $hits) {
                 [$fieldId, $split] = self::fieldColumns($termDocFieldMap[$termId][$docId] ?? []);
@@ -7295,7 +7245,7 @@ final class Index implements \Countable
                 $params[] = $fieldId;
                 $params[] = $split;
                 if (++$rowCount === self::CHUNK_5P) {
-                    /** @infection-ignore-all AssignCoalesce: removing ??= only disables statement caching; correctness is unaffected */
+                    /** @infection-ignore-all AssignCoalesce|Concat|ConcatOperandRemoval|DecrementInteger|IncrementInteger: cache and array keys only; same SQL */
                     ($this->bulkStmtCache['doclistChunk:' . self::CHUNK_5P] ??= $pdo->prepare(
                         'INSERT INTO doclist (term_id, doc_id, hit_count, field_id, field_split) VALUES '
                         . implode(',', array_fill(0, self::CHUNK_5P, '(?,?,?,?,?)'))
@@ -7305,7 +7255,6 @@ final class Index implements \Countable
                 }
             }
         }
-        /** @infection-ignore-all GreaterThan: changing > 0 to >= 0 only matters when rowCount=0 (no partial chunk); tests always produce at least one row so this branch is always true regardless */
         if ($rowCount > 0) {
             $pdo->prepare(
                 'INSERT INTO doclist (term_id, doc_id, hit_count, field_id, field_split) VALUES '
@@ -7367,12 +7316,10 @@ final class Index implements \Countable
     private function bulkInsertPositionRows(array $termDocPosMap): void
     {
         $pdo = $this->connection();
-        /** @infection-ignore-all FunctionCallRemoval: ksort orders INSERTs by term_id PK for B-tree performance; omitting only degrades write speed */
         ksort($termDocPosMap);
         $rowCount = 0;
         $params   = [];
         foreach ($termDocPosMap as $termId => $docs) {
-            /** @infection-ignore-all FunctionCallRemoval: ksort orders by doc_id for clustered PK order; omitting only degrades write speed */
             ksort($docs);
             foreach ($docs as $docId => $positions) {
                 foreach ($positions as $pos) {
@@ -7380,7 +7327,7 @@ final class Index implements \Countable
                     $params[] = $docId;
                     $params[] = $pos;
                     if (++$rowCount === self::CHUNK_3P) {
-                        /** @infection-ignore-all AssignCoalesce: removing ??= only disables statement caching; correctness is unaffected */
+                        /** @infection-ignore-all AssignCoalesce|Concat|ConcatOperandRemoval|DecrementInteger|IncrementInteger: cache and array keys only; same SQL */
                         ($this->bulkStmtCache['positionsChunk:' . self::CHUNK_3P] ??= $pdo->prepare(
                             'INSERT INTO positions (term_id, doc_id, position) VALUES '
                             . implode(',', array_fill(0, self::CHUNK_3P, '(?,?,?)'))
@@ -7391,7 +7338,6 @@ final class Index implements \Countable
                 }
             }
         }
-        /** @infection-ignore-all GreaterThan: changing > 0 to >= 0 only matters when rowCount=0 (no partial chunk); tests always produce at least one row so this branch is always true regardless */
         if ($rowCount > 0) {
             $pdo->prepare(
                 'INSERT INTO positions (term_id, doc_id, position) VALUES '
@@ -7530,7 +7476,6 @@ final class Index implements \Countable
 
         // Path A, known terms: UPDATE by INTEGER PRIMARY KEY via CTE-VALUES; no RETURNING needed.
         // 3 params/row (id, hits, docs) → chunk rows/chunk.
-        /** @infection-ignore-all UnwrapArrayChunk,Foreach_: Path A is never entered on fresh indexes (termIdCache is empty); mutations that skip or mishandle chunks have no effect when knownTerms is empty */
         foreach (array_chunk($knownHits, self::CHUNK_3P, true) as $chunk) {
             $n      = count($chunk);
             $params = [];
@@ -7564,7 +7509,6 @@ final class Index implements \Countable
             }
             $stmt = $pdo->prepare(
                 'INSERT INTO wordlist (term, num_hits, num_docs) VALUES '
-                    /** @infection-ignore-all DecrementInteger,IncrementInteger: array_fill start index 0 vs ±1 only changes array keys; implode() ignores keys */
                     . implode(',', array_fill(0, $n, '(?,?,?)'))
                     . ' ON CONFLICT(term) DO UPDATE SET
                            num_hits = num_hits + excluded.num_hits,
@@ -7575,7 +7519,6 @@ final class Index implements \Countable
             /** @var list<array{id: int, term: string}> $upserted */
             $upserted = $stmt->fetchAll(PDO::FETCH_ASSOC);
             foreach ($upserted as $row) {
-                /** @infection-ignore-all CastInt: PDO returns string IDs; PHP auto-coerces string-integer array keys to int */
                 $id = (int) $row['id'];
                 $this->termIdCache[$row['term']] = $id;
                 $termIdMap[$row['term']]          = $id;
@@ -7879,13 +7822,10 @@ final class Index implements \Countable
     private function adjustStats(int $docDelta, int $lengthDelta): void
     {
         $info = $this->getInfoValues(['total_documents', 'avg_doc_length']);
-        /** @infection-ignore-all DecrementInteger,IncrementInteger,CastInt: the ?? fallback is never reached in practice (info table is initialised on createIndex); CastInt: string coerces to int in arithmetic */
         $n    = (int)   ($info['total_documents'] ?? 0);
-        /** @infection-ignore-all OneZeroFloat,CastFloat: the ?? fallback is never reached; CastFloat: string coerces to float in arithmetic */
         $avg  = (float) ($info['avg_doc_length']  ?? 0.0);
 
         $newN   = $n + $docDelta;
-        /** @infection-ignore-all OneZeroFloat: the else branch (newN=0) is only reached when all docs are deleted; avg_doc_length of 0.0 vs 1.0 has no observable effect on search results with zero documents */
         $newAvg = $newN > 0 ? ($avg * $n + $lengthDelta) / $newN : 0.0;
 
         $statsStmt = $this->stmt(
@@ -7895,7 +7835,6 @@ final class Index implements \Countable
                  WHEN 'avg_doc_length'  THEN :avg
              END WHERE key IN ('total_documents', 'avg_doc_length')"
         );
-        /** @infection-ignore-all CastString: PDO/SQLite accepts int and float natively; the string cast is a type-annotation hint */
         $statsStmt->execute([':n' => (string) $newN, ':avg' => (string) $newAvg]);
 
         // Keep infoCache coherent so the next getInfoValues() call needs no DB read.
@@ -7904,10 +7843,8 @@ final class Index implements \Countable
         // terms are pruned, which purgePostings() and rewritePostings() handle directly.
         $this->infoCache = [
             'total_documents' => (string) $newN,
-            /** @infection-ignore-all CastString: infoCache stores strings for consistency with PDO fetch; float stored in cache is coerced to string on next read */
             'avg_doc_length'  => (string) $newAvg,
         ];
-        /** @infection-ignore-all AssignmentRemoval: skipping this leaves wordlistCache stale after a stats update; stale entries return incorrect num_hits/num_docs in BM25 scoring */
         $this->wordlistCache = [];
     }
 
@@ -7949,7 +7886,7 @@ final class Index implements \Countable
                 }
             }
         }
-        /** @infection-ignore-all UnwrapArrayUnique,UnwrapArrayValues: CJK/Thai boolean path is not covered by ASCII-only tests; both wrappers enforce the list<int> contract */
+        /** @infection-ignore-all UnwrapArrayUnique|UnwrapArrayValues: a repeated term ID reads the same rows */
         return array_values(array_unique($ids));
     }
 
@@ -7971,7 +7908,7 @@ final class Index implements \Countable
      */
     private function fetchBooleanDocIds(array $termIds, int $limit, bool &$truncated = false, ?int $df = null): array
     {
-        /** @infection-ignore-all ReturnRemoval: boolean search terms always resolve to non-empty termIds in tests (all searched terms exist in the indexed docs) */
+        /** @infection-ignore-all ReturnRemoval: an empty IN () matches no row either */
         if ($termIds === []) {
             return [];
         }
@@ -7991,7 +7928,7 @@ final class Index implements \Countable
             return $rows;
         }
 
-        /** @infection-ignore-all IncrementInteger,Identical: mutations on n===1 only switch between the single-term cached stmt and the IN()-based multi-term stmt; both queries return equivalent doc ID sets */
+        /** @infection-ignore-all IncrementInteger: one row past the limit tells a cut; capDocIds() drops any more */
         if ($n === 1) {
             $stmt = $this->stmt(
                 "boolDocIds1{$tag}",
@@ -8013,7 +7950,6 @@ final class Index implements \Countable
         $stmt->execute([...$termIds, $limit + 1]);
         /** @var list<int> $rows */
         $rows = $stmt->fetchAll(PDO::FETCH_COLUMN);
-        /** @infection-ignore-all ArrayOneItem: boolean set operations use assertContains; returning only 1 item from a multi-doc result is not caught by membership tests for single-match terms */
         return $this->capDocIds($rows, $limit, $truncated);
     }
 
@@ -8604,7 +8540,6 @@ final class Index implements \Countable
      * not computed: Tokenizer::split() is skipped entirely. surface is always set: the
      * words of filtered before stemming, at the same keys (getWordlistByKeyword()'s $surface).
      *
-     * @infection-ignore-all FalseValue: default false→true only computes raw_tokens eagerly; correctness unaffected
      * @return array{raw_tokens: list<string>, filtered: list<string>, surface: list<string>, all_stripped: bool,
      *               surviving_raw: list<string>, phrase_groups: list<array<int, string>>, free_phrase: string}
      */
@@ -8616,7 +8551,6 @@ final class Index implements \Countable
         $survivingRaw = Tokenizer::tokenize($phrase);
         $allStripped  = false;
 
-        /** @infection-ignore-all GreaterThan,GreaterThanNegotiation,Ternary: mutations only affect stopword-enabled indexes or multi-token results; tests without stop words are unaffected */
         if ($this->stopwords instanceof \Fuzor\Stopwords && count($survivingRaw) > 1) {
             $afterStop    = $this->stopwords->filter($survivingRaw);
             $allStripped  = $afterStop === [];
@@ -8962,7 +8896,6 @@ final class Index implements \Countable
             $all = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'value', 'key');
             $this->infoCache = $all;
         }
-        /** @infection-ignore-all UnwrapArrayIntersectKey: returning extra keys from infoCache is harmless; callers only read the specific keys they requested */
         return array_intersect_key($this->infoCache, array_flip($keys));
     }
 
@@ -8987,8 +8920,6 @@ final class Index implements \Countable
      *                            documents (surface_words) and give their stems' rows; the exact
      *                            match stays the stem. Null, or no stemmer: everything on $keyword.
      * @return list<array{id: int, term: string, num_hits: int, num_docs: int, distance?: int}>
-     * @infection-ignore-all FalseValue: default parameter values are never exercised; callers always pass
-     *   all booleans explicitly
      */
     private function getWordlistByKeyword(
         string $keyword,
@@ -9002,10 +8933,8 @@ final class Index implements \Countable
         }
         // Cached by "keyword:isLastWord:allowFuzzy[:surface]"; the config (and so the typo budget) is
         // fixed per instance, and every write clears the cache.
-        /** @infection-ignore-all CastInt,Concat,ConcatOperandRemoval: cache key format mutations only affect cache hit/miss rates, not correctness */
         $cacheKey = "{$keyword}:" . (int) $isLastWord . ':' . (int) $allowFuzzy
             . ($surface !== null ? ":{$surface}" : '');
-        /** @infection-ignore-all ReturnRemoval: skipping a cache hit only causes a redundant DB query; the same result is returned */
         if (isset($this->wordlistCache[$cacheKey])) {
             [$cachedRows, $cachedTruncated] = $this->wordlistCache[$cacheKey];
             $truncated = $truncated || $cachedTruncated;
@@ -10327,13 +10256,12 @@ final class Index implements \Countable
             $stmt->execute([$idfK1p1, $k1_1mb, $k1b_avgdl, $ids[0], $limit]);
             /** @var list<array{0: int, 1: int, 2: float}> $rows */
             $rows = $stmt->fetchAll(PDO::FETCH_NUM);
-            /** @infection-ignore-all ReturnRemoval: falling through to the UNION ALL path for n=1 returns the same doc set */
             return $rows;
         }
 
         // Multi-term: UNION ALL of $n arms, SQL stable for a given $n, cached by arity.
         $arms = implode(' UNION ALL ', array_fill(
-            /** @infection-ignore-all DecrementInteger,IncrementInteger: array_fill start index 0 vs ±1 only changes array keys; implode() ignores keys */
+            /** @infection-ignore-all DecrementInteger|IncrementInteger: implode() drops the array_fill keys */
             0,
             $n,
             "SELECT term_id, doc_id, hit_count FROM doclist WHERE term_id = ?{$live}"
@@ -10427,7 +10355,6 @@ final class Index implements \Countable
      */
     private function fuzzySearch(string $keyword, int $maxTypos, bool $surfaceWords = false): array
     {
-        /** @infection-ignore-all MBString,CastInt: ASCII fuzzy tests are unaffected by mb_ vs byte strlen; CastInt: mb_strlen returns int already */
         $keywordLength     = mb_strlen($keyword);
         $effectiveDistance = $maxTypos;
 
@@ -10445,9 +10372,7 @@ final class Index implements \Countable
                  WHERE term LIKE :keyword
                    AND length(term) BETWEEN :min AND :max"
             );
-        /** @infection-ignore-all MBString,ConcatOperandRemoval: ASCII fuzzy tests are unaffected by mb_ vs byte substr; removing the prefix still produces correct candidates after Levenshtein filtering (just with more candidates) */
         $stmt->bindValue(':keyword', mb_substr($keyword, 0, $this->config->fuzzyPrefixLength) . '%');
-        /** @infection-ignore-all DecrementInteger,IncrementInteger: adjusting the min length boundary by 1 only broadens or narrows the candidate set; Levenshtein filtering corrects the result */
         $stmt->bindValue(':min', max(1, $keywordLength - $effectiveDistance), PDO::PARAM_INT);
         $stmt->bindValue(':max', $keywordLength + $effectiveDistance, PDO::PARAM_INT);
         $stmt->execute();
@@ -10467,7 +10392,6 @@ final class Index implements \Countable
         }
         $resultSet = array_values($resultSet);
 
-        /** @infection-ignore-all Spaceship: swapping secondary sort (num_hits) DESC→ASC only reorders equally-distant candidates; assertContains tests are order-agnostic */
         // The term last: equal candidates do not depend on the order SQLite read them in.
         usort(
             $resultSet,
@@ -11384,7 +11308,6 @@ final class Index implements \Countable
         array_multisort($primary, ...$rest);
 
         $sorted = $rest[count($rest) - 3];
-        /** @infection-ignore-all ReturnRemoval: unreachable, the doc ID column is always at that position */
         if (!is_array($sorted)) {
             return $docIds;
         }
@@ -13428,7 +13351,6 @@ final class Index implements \Countable
      */
     private function stmt(string $key, string $sql): \PDOStatement
     {
-        /** @infection-ignore-all AssignCoalesce: removing ??= only disables statement caching; every call re-prepares the same SQL but produces identical results */
         return $this->stmtCache[$key] ??= $this->connection()->prepare($sql);
     }
 
@@ -13487,7 +13409,6 @@ final class Index implements \Countable
     private function wrapInTransaction(callable $fn): void
     {
         $pdo = $this->connection();
-        /** @infection-ignore-all IfNegation: inverting inTransaction only affects nested calls; no test exercises wrapInTransaction while already in a transaction */
         if ($this->inTransaction) {
             $fn();
             return;

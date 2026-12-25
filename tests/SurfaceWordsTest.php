@@ -148,6 +148,27 @@ final class SurfaceWordsTest extends TestCase
         $this->assertEqualsCanonicalizing([2, 4], $result->getIds());
     }
 
+    public function testAPrefixThatIsNoStemIsFlaggedWhenMoreStemsThanTheCapShareIt(): void
+    {
+        $index = new Index($this->path, config: new Config(fuzzyMaxExpansions: 2), schema: new SchemaConfig(
+            stemmer: PluralStemmer::class,
+        ));
+        $index->insert([
+            ['id' => 1, 'title' => 'cabins'],
+            ['id' => 2, 'title' => 'cables'],
+        ]);
+
+        // "cab" is no stem of its own: the cap is filled by the prefix rows alone.
+        $full = $index->search('cab');
+        $this->assertTrue($full->exhaustive, 'two stems fit a cap of two');
+        $this->assertEqualsCanonicalizing([1, 2], $full->getIds());
+
+        $index->insert([['id' => 3, 'title' => 'cabinets']]);
+        $capped = $index->search('cab');
+        $this->assertFalse($capped->exhaustive, 'three stems, a cap of two');
+        $this->assertCount(2, $capped->getIds());
+    }
+
     public function testWordsOfUpdatedDocumentsAreAdded(): void
     {
         $index = $this->stemmed();

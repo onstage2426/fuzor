@@ -27,6 +27,28 @@ class SnippeterTest extends TestCase
         $this->assertLessThanOrEqual(80 + 5, mb_strlen($clean, 'UTF-8'));
     }
 
+    public function testSnippetsFollowTheTextWhenTheBestOneComesLater(): void
+    {
+        $snip   = new Snippeter(windowSize: 30, maxSnippets: 2);
+        $filler = str_repeat('filler ', 30);
+        // The window holding both words scores best and is found first; it still comes second.
+        $result = $snip->snippet('red blue', "red {$filler} blue red blue {$filler} end");
+        $first  = strpos($result, 'red filler');
+        $second = strpos($result, 'blue red blue');
+        $this->assertNotFalse($first);
+        $this->assertNotFalse($second);
+        $this->assertLessThan($second, $first);
+    }
+
+    public function testTheWindowOfNonAsciiTextIsMeasuredInCharacters(): void
+    {
+        $snip  = new Snippeter(windowSize: 60);
+        $words = implode(' ', array_fill(0, 40, 'λέξεις'));
+        // Six-letter words of twelve bytes: counted in bytes, the window would hold about half.
+        $result = trim($snip->snippet('στόχος', "{$words} στόχος {$words}"), '… ');
+        $this->assertGreaterThanOrEqual(7, count(explode(' ', $result)));
+    }
+
     public function testShortTextReturnedInFull(): void
     {
         $snip = new Snippeter(windowSize: 200);

@@ -14,9 +14,7 @@ final readonly class Config
         public float $k1 = 1.2,
         /** BM25 document length normalisation weight (0 = none, 1 = full). */
         public float $b = 0.75,
-        /** @infection-ignore-all DecrementInteger: default value; exact prefix length only affects candidate breadth, not correctness */
         public int $fuzzyPrefixLength = 3,
-        /** @infection-ignore-all DecrementInteger,IncrementInteger: default value; exact number only affects how many candidates are evaluated, not correctness */
         public int $fuzzyMaxExpansions = 50,
         /** When and how far query words are matched with typos; see TypoTolerance. */
         public TypoTolerance $typoTolerance = new TypoTolerance(),
@@ -25,16 +23,12 @@ final readonly class Config
          * Each document's BM25 score is multiplied by 1 / (1 + proximityBoost * minSpan), where
          * minSpan is the smallest token-position window containing one occurrence of every query term.
          * Set to 0.0 to disable proximity ranking entirely.
-         *
-         * @infection-ignore-all: default value; mutations only affect ranking magnitude, not correctness
          */
         public float $proximityBoost = 1.0,
         /**
          * Maximum number of values returned per facet field in $facetDistribution.
          * Values are ordered by count descending; the tail is truncated.
          * 0 returns all values (use with care on high-cardinality fields).
-         *
-         * @infection-ignore-all: default value; mutations only affect result size, not correctness
          */
         public int $maxValuesPerFacet = 100,
         /**
@@ -42,8 +36,6 @@ final readonly class Config
          * 0 (default) means apply proximity to all candidates.
          * A positive value restores the original windowed behaviour and caps the proximity
          * pass to that many docs: useful to bound CPU cost on very large result sets.
-         *
-         * @infection-ignore-all: default value; mutations only affect the window size, not correctness
          */
         public int $proxWindowSize = 0,
         /**
@@ -53,14 +45,11 @@ final readonly class Config
          * the BM25 formula, so a title match outscores a body match when title has a higher boost.
          *
          * @var array<string, float>
-         * @infection-ignore-all: default value; mutations only affect field weight magnitude, not correctness
          */
         public array $fieldBoosts = [],
         /**
          * Milliseconds SQLite waits for a contended write lock before throwing SQLITE_BUSY,
          * via PRAGMA busy_timeout. 0 fails immediately on contention (SQLite's own default).
-         *
-         * @infection-ignore-all: default value; mutations only affect wait duration, not correctness
          */
         public int $busyTimeoutMs = 5_000,
         /**
@@ -71,8 +60,6 @@ final readonly class Config
          * synchronous=OFF and can corrupt the database file being written, not just roll
          * back the in-progress transaction. Set to false to keep synchronous=NORMAL during
          * bulk loads, trading load speed for that protection.
-         *
-         * @infection-ignore-all: default value; mutations only affect durability, not correctness of the happy path
          */
         public bool $bulkSynchronousOff = true,
         /**
@@ -82,16 +69,12 @@ final readonly class Config
          * read index can lower this and raise $mmapSizeBytes instead: memory-mapped pages are
          * shared by the OS across every process reading the same file.
          * Not applied during bulk loads, which use their own 512 MB override.
-         *
-         * @infection-ignore-all: default value; mutations only affect cache memory, not correctness
          */
         public int $cacheSizeKb = 65_536,
         /**
          * Memory-mapped I/O window in bytes (PRAGMA mmap_size). 0 disables memory mapping.
          * Unlike $cacheSizeKb this is shared across all processes mapping the same file, so
          * it is the cheaper way to keep a hot read index resident in a many-worker fleet.
-         *
-         * @infection-ignore-all: default value; mutations only affect mapping size, not correctness
          */
         public int $mmapSizeBytes = 536_870_912,
         /**
@@ -99,8 +82,6 @@ final readonly class Config
          * upsert(). Memory during a bulk write follows this number, not the input size (a
          * generator is read one chunk at a time); all chunks still commit in one transaction.
          * Lower it under a tight memory_limit.
-         *
-         * @infection-ignore-all: default value; mutations only affect memory and speed, not correctness
          */
         public int $insertChunkSize = 2_000,
     ) {

@@ -85,7 +85,6 @@ final class Tokenizer
     public static function tokenize(string $text, bool $includeUnigrams = true): array
     {
         if (!preg_match('/[^\x00-\x7F]/', $text)) {
-            /** @infection-ignore-all both paths produce identical output for ASCII; fast-path exists for performance only */
             return preg_split('/[^\w@]+/', strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         }
         preg_match_all(self::WORD_PATTERN, mb_strtolower($text, 'UTF-8'), $m);
@@ -164,7 +163,7 @@ final class Tokenizer
     public static function split(string $text): array
     {
         if (!preg_match('/[^\x00-\x7F]/', $text)) {
-            /** @infection-ignore-all both paths produce identical output for ASCII; fast-path exists for performance only */
+            /** @infection-ignore-all ReturnRemoval: the general split below gives the same tokens for ASCII text */
             return preg_split('/[^\w@]+/', strtolower($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         }
         preg_match_all(self::WORD_PATTERN, mb_strtolower($text, 'UTF-8'), $m);
