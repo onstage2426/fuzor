@@ -3160,7 +3160,8 @@ final class Index implements \Countable
             return $listed === null ? null : $this->conditionDrivenSql($listed, [$group], $conditions, false);
         };
         foreach ($fetch as $g) {
-            if ($groups[$g]['words'] === []) {
+            $group = $groups[$g];
+            if ($group['words'] === []) {
                 continue;
             }
             // Bucket 1 (the first word alone, and a one-word query) ranks the first word's documents
@@ -3170,26 +3171,27 @@ final class Index implements \Countable
             // words after the first walk when bucket 1 reaches the page (see below).
             $fetchRows = $this->config->limits->candidatesPerWord;
             $byScore   = false;
-            if ($groups[$g]['truncated'] && $g === $order[0] && $strategy !== MatchingStrategy::All) {
-                if ($groups[$g]['df'] <= $scoredDocs) {
-                    $fetchRows                = $groups[$g]['df'];
-                    $groups[$g]['truncated'] = false;
+            if ($group['truncated'] && $g === $order[0] && $strategy !== MatchingStrategy::All) {
+                if ($group['df'] <= $scoredDocs) {
+                    $fetchRows          = $group['df'];
+                    $group['truncated'] = false;
                 } else {
                     $byScore = count($order) === 1 && $sortSpecs === [];
                 }
             }
-            $candidatesCapped = $candidatesCapped || $groups[$g]['truncated'];
+            $candidatesCapped = $candidatesCapped || $group['truncated'];
             // BM25 score computed in SQLite C; PHP receives (term_id, doc_id, score).
-            $groups[$g]['rows'] = $this->fetchDocsByTermIds(
-                $groups[$g]['words'],
+            $group['rows'] = $this->fetchDocsByTermIds(
+                $group['words'],
                 $fetchRows,
-                array_filter($groups[$g]['words'], fn(array $w): bool => isset($w['distance'])) !== [],
-                $groups[$g]['idfK1p1'],
+                array_filter($group['words'], fn(array $w): bool => isset($w['distance'])) !== [],
+                $group['idfK1p1'],
                 $k1_1mb,
                 $k1b_avgdl,
                 $byScore,
                 $byScore ? $within($g) : null,
             );
+            $groups[$g] = $group;
         }
 
         // Bucket 0 (lacks the first required word) never matches; with All only full matches do.
@@ -3404,14 +3406,15 @@ final class Index implements \Countable
                 if (!$settles || $passing($covered) < $offset + $limit) {
                     /** @var array<string, true> $held */
                     $held = [];
-                    foreach ($groups[$first]['rows'] as [$termId, $docId]) {
+                    $group = $groups[$first];
+                    foreach ($group['rows'] as [$termId, $docId]) {
                         $held["{$termId}:{$docId}"] = true;
                     }
                     $best = $this->fetchDocsByTermIds(
-                        $groups[$first]['words'],
+                        $group['words'],
                         $this->config->limits->candidatesPerWord,
-                        array_filter($groups[$first]['words'], fn(array $w): bool => isset($w['distance'])) !== [],
-                        $groups[$first]['idfK1p1'],
+                        array_filter($group['words'], fn(array $w): bool => isset($w['distance'])) !== [],
+                        $group['idfK1p1'],
                         $k1_1mb,
                         $k1b_avgdl,
                         true,
@@ -3419,7 +3422,7 @@ final class Index implements \Countable
                     );
                     foreach ($best as $row) {
                         if (!isset($held["{$row[0]}:{$row[1]}"]) && !($settles && isset($unscored[$row[1]]))) {
-                            $groups[$first]['rows'][] = $row;
+                            $group['rows'][] = $row;
                             $added = $added || !isset($candidates[$row[1]]);
                             if ($settles && !isset($candidates[$row[1]])) {
                                 $lateDocs[$row[1]] = true;
@@ -3427,6 +3430,7 @@ final class Index implements \Countable
                             $candidates[$row[1]] = true;
                         }
                     }
+                    $groups[$first] = $group;
                 }
             }
             if (!$added) {
