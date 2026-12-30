@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 - 2026-12-30
+
+Fixed:
+
+- `search()` threw a `PDOException` ("too many terms in compound SELECT") when a word matched more than 500 index terms in one go, which happens with `Config::$fuzzyMaxExpansions` above 500 and a short as-you-type prefix. Such a word is now read with one sorted statement, in the same order.
+
 ## 2.0.0 - 2026-11-22
 
 2.0 makes results on large indexes exact, or reports them as approximate where a cap applies. It also adds filter trees, exclusions and tools to maintain an index. Many options now use Meilisearch's names and behaviour (`filterableAttributes`, `matchingStrategy`, `typoTolerance`, `totalHits`, facet value order), so its documentation explains them as well. The breaking changes below list what calling code has to change.
