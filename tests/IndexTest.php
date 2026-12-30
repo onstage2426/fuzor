@@ -11627,6 +11627,58 @@ class IndexTest extends TestCase
         $this->assertSame([2, 5, 7, 1], $boolean->invoke($index, [$ids['shirt'], $ids['shirts']], 4));
     }
 
+    public function testAPrefixWithMoreTermsThanACompoundSelectHoldsIsSearched(): void
+    {
+        // 520 words start with "ka": more than one compound SELECT may merge.
+        $index = new Index($this->dbPath, config: new Config(fuzzyMaxExpansions: 1_000));
+        $docs  = [];
+        for ($i = 1; $i <= 1_560; $i++) {
+            $docs[] = ['id' => $i, 'title' => str_repeat('ka' . ($i % 520) . 'x ', $i % 3 + 1)];
+        }
+        $index->insert($docs);
+
+        $result = $index->search('ka', new SearchOptions(limit: 5));
+        $this->assertSame(1_000, $result->totalHits);
+        $this->assertCount(5, $result->hits);
+
+        // Both shapes give the rows in one order: hit count, the term's place in the list, document.
+        $pdo  = new \PDO('sqlite:' . $this->dbPath);
+        $stmt = $pdo->query("SELECT term, id FROM wordlist WHERE term LIKE 'ka%'");
+        $this->assertNotFalse($stmt);
+        /** @var array<string, int> $ids */
+        $ids   = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
+        $words = [];
+        foreach ($ids as $term => $id) {
+            $words[] = ['id' => $id, 'term' => (string) $term];
+        }
+        mt_srand(7);
+        shuffle($words);
+        $fetch    = new \ReflectionMethod(Index::class, 'fetchDocsByTermIds');
+        $expected = function (array $words, int $limit) use ($pdo): array {
+            /** @var list<array{id: int, term: string}> $words */
+            $rows = [];
+            foreach ($words as $place => $word) {
+                $stmt = $pdo->prepare('SELECT doc_id, hit_count FROM doclist WHERE term_id = ?');
+                $stmt->execute([$word['id']]);
+                /** @var list<array{0: int, 1: int}> $found */
+                $found = $stmt->fetchAll(\PDO::FETCH_NUM);
+                foreach ($found as [$doc, $hits]) {
+                    $rows[] = [$hits, $place, $doc, $word['id']];
+                }
+            }
+            usort($rows, fn(array $a, array $b): int => [$b[0], $a[1], $a[2]] <=> [$a[0], $b[1], $b[2]]);
+            return array_map(fn(array $row): array => [$row[3], $row[2]], array_slice($rows, 0, $limit));
+        };
+        foreach ([array_slice($words, 0, 500), $words] as $list) {
+            /** @var list<array{0: int, 1: int, 2: float}> $rows */
+            $rows = $fetch->invoke($index, $list, 1_200, false, 1.0, 1.0, 1.0);
+            $this->assertSame(
+                $expected($list, 1_200),
+                array_map(fn(array $row): array => [(int) $row[0], (int) $row[1]], $rows),
+            );
+        }
+    }
+
     public function testSqliteLibraryBelowTheMinimumIsRefused(): void
     {
         $check = new \ReflectionMethod(Index::class, 'checkSqliteVersion');

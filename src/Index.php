@@ -192,6 +192,13 @@ final class Index implements \Countable
     private const int PROBE_ROW_COST = 3;
 
     /**
+     * Most SELECTs one compound statement may hold (SQLite's default SQLITE_MAX_COMPOUND_SELECT).
+     * fetchDocsByTermIds() merges up to this many terms with UNION ALL and sorts above it, so a
+     * word part with more prefix expansions (Config::$fuzzyMaxExpansions above 500) can be searched.
+     */
+    private const int MAX_UNION_ARMS = 500;
+
+    /**
      * fetchWeightedHits(): the terms' rows are read in sequence while they are at most this many
      * per (term, document) pair asked for (a row read in sequence costs about half a primary-key
      * seek).
@@ -10254,6 +10261,25 @@ final class Index implements \Countable
                   JOIN doc_lengths dl ON dl.doc_id = sub.doc_id"
             );
             $stmt->execute([$idfK1p1, $k1_1mb, $k1b_avgdl, $ids[0], $limit]);
+            /** @var list<array{0: int, 1: int, 2: float}> $rows */
+            $rows = $stmt->fetchAll(PDO::FETCH_NUM);
+            return $rows;
+        }
+
+        // More terms than a compound SELECT may have arms: every row of every term, sorted into
+        // the order the merge below gives (hit count, then the term's place in the list, then
+        // the document).
+        if ($n > self::MAX_UNION_ARMS) {
+            $stmt = $this->stmt(
+                "fetchManyTermDocs{$tag}",
+                'SELECT sub.term_id, sub.doc_id, ' . self::bm25Sql('sub') . " AS score
+                  FROM (SELECT d.term_id, d.doc_id, d.hit_count
+                          FROM json_each(?) t CROSS JOIN doclist d ON d.term_id = t.value
+                         WHERE 1{$this->liveDocsSql('d.doc_id')}
+                         ORDER BY d.hit_count DESC, t.key, d.doc_id LIMIT ?) sub
+                  JOIN doc_lengths dl ON dl.doc_id = sub.doc_id"
+            );
+            $stmt->execute([$idfK1p1, $k1_1mb, $k1b_avgdl, json_encode($ids, JSON_THROW_ON_ERROR), $limit]);
             /** @var list<array{0: int, 1: int, 2: float}> $rows */
             $rows = $stmt->fetchAll(PDO::FETCH_NUM);
             return $rows;
