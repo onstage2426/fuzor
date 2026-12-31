@@ -254,11 +254,20 @@ connection: the later modification time of the file and its `-wal`, so it moves 
 checkpoint and publish. It can also move without a change to the documents (a checkpoint, a new
 `-wal`), never the other way round, so it suits cache invalidation.
 
+### Creating an index from several processes
+
+`new Index($path)` on a missing file puts the new index at `{path}` only when it is complete. When
+several workers start at once and all create the same index, one of them creates it and the others
+open it; if their schemas differ, the others get the usual `QueryException`. A process killed
+halfway leaves nothing at `{path}`, so the next `new Index()` creates it. The new index is a plain
+file. On a filesystem without hard links it is a version behind a symlink, and with neither it is
+written in place: let one process create it there.
+
 ### Temporary files
 
-A rebuild or snapshot builds into `{path}.tmp-{8 hex}` and removes it when it fails. A process
-killed during the build (time limit, out of memory, a container restart) leaves it behind. Every
-rebuild and snapshot sweeps such leftovers first, and you can sweep them yourself:
+A rebuild, a snapshot and the creation of a new index write to `{path}.tmp-{8 hex}` and remove it
+when they fail. A process killed on the way (time limit, out of memory, a container restart) leaves
+it behind. Each of them sweeps such leftovers first, and you can sweep them yourself:
 
 ```php
 $deleted = Index::cleanupTempFiles('/var/db/products.db');  // the removed paths

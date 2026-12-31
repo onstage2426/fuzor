@@ -4162,6 +4162,165 @@ class IndexTest extends TestCase
         proc_close($child);
     }
 
+    /**
+     * Start $count PHP child processes running $code, each with $path set and Fuzor loaded.
+     * They wait for one another, so that all reach $code at the same moment.
+     *
+     * @param  string $disable PHP functions the children do not have, comma-separated.
+     * @return list<string> What each child printed, errors included.
+     */
+    private function runTogether(int $count, string $path, string $code, string $disable = ''): array
+    {
+        if (!function_exists('proc_open') || PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('needs proc_open and POSIX file locks');
+        }
+        $script = sprintf(
+            'require %s; $path = %s;'
+            . ' set_error_handler(function (int $level, string $message): bool {'
+            . ' if ((error_reporting() & $level) === 0) { return false; }'
+            . ' throw new ErrorException($message); });'
+            . ' class_exists(Fuzor\Index::class); echo "ready\n"; fgets(STDIN);'
+            . ' try { %s } catch (Throwable $e) { echo $e::class, ": ", $e->getMessage(); }',
+            var_export(dirname(__DIR__) . '/vendor/autoload.php', true),
+            var_export($path, true),
+            $code,
+        );
+        $children = [];
+        for ($i = 0; $i < $count; $i++) {
+            $child = proc_open(
+                [PHP_BINARY, '-d', "disable_functions={$disable}", '-r', $script, (string) ($i + 1)],
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
+                $pipes,
+            );
+            $this->assertIsResource($child);
+            $children[] = [$child, $pipes];
+        }
+        foreach ($children as [, $pipes]) {
+            $this->assertSame("ready\n", fgets($pipes[1]));
+        }
+        foreach ($children as [, $pipes]) {
+            fwrite($pipes[0], "go\n");
+        }
+        $output = [];
+        foreach ($children as [$child, $pipes]) {
+            $output[] = (string) stream_get_contents($pipes[1]);
+            fclose($pipes[0]);
+            fclose($pipes[1]);
+            proc_close($child);
+        }
+        return $output;
+    }
+
+    /** @return list<string> Names of the files whose name starts with the index's. */
+    private function indexFiles(): array
+    {
+        return array_map(basename(...), glob($this->dbPath . '*') ?: []);
+    }
+
+    public function testProcessesCreatingTheSameIndexAtOnceShareOneFile(): void
+    {
+        $code = '$i = new Fuzor\Index($path, schema: new Fuzor\SchemaConfig(filterableAttributes: ["brand"]));'
+            . ' $i->insert([["id" => (int) $argv[1], "title" => "sedan", "brand" => "volvo"]]);'
+            . ' $i->close(); echo "ok";';
+        for ($round = 0; $round < 5; $round++) {
+            $this->assertSame(array_fill(0, 6, 'ok'), $this->runTogether(6, $this->dbPath, $code));
+
+            $index = new Index($this->dbPath);
+            $this->assertSame(6, $index->count(), 'no process replaced the file of another');
+            $this->assertCount(6, $index->search('sedan')->hits);
+            $index->close();
+            $this->assertFalse(is_link($this->dbPath));
+            $this->assertSame([basename($this->dbPath)], $this->indexFiles());
+            Index::remove($this->dbPath);
+        }
+    }
+
+    public function testCreatingAnIndexAtOnceWithAnotherSchemaThrowsTheSchemaError(): void
+    {
+        $code = '$i = new Fuzor\Index($path, schema: new Fuzor\SchemaConfig(filterableAttributes: ["f" . $argv[1]]));'
+            . ' echo "ok";';
+        $output = $this->runTogether(4, $this->dbPath, $code);
+
+        $failed = array_filter($output, static fn(string $line): bool => $line !== 'ok');
+        $this->assertCount(3, $failed, implode("\n", $output));
+        foreach ($failed as $line) {
+            $this->assertStringContainsString('was created with another schema: filterableAttributes', $line);
+        }
+    }
+
+    public function testWithoutHardLinksANewIndexIsPublishedBehindASymlink(): void
+    {
+        $code = '$i = new Fuzor\Index($path); $i->insert([["id" => (int) $argv[1], "title" => "sedan"]]); echo "ok";';
+        $this->assertSame(array_fill(0, 4, 'ok'), $this->runTogether(4, $this->dbPath, $code, 'link'));
+
+        $this->assertTrue(is_link($this->dbPath));
+        $this->assertSame(4, new Index($this->dbPath)->count());
+        $this->assertCount(1, glob($this->dbPath . '.v-????????') ?: []);
+        $this->assertSame([], glob($this->dbPath . '.tmp-*'));
+    }
+
+    public function testWithoutAnyLinksANewIndexIsCreatedInPlace(): void
+    {
+        $code = '$i = new Fuzor\Index($path); $i->insert([["id" => 1, "title" => "sedan"]]); $i->close(); echo "ok";';
+        $this->assertSame(['ok'], $this->runTogether(1, $this->dbPath, $code, 'link,symlink'));
+
+        $this->assertSame([basename($this->dbPath)], $this->indexFiles());
+        $this->assertSame([1], new Index($this->dbPath)->search('sedan')->getIds());
+    }
+
+    public function testAProcessKilledWhileCreatingLeavesNoFileAtThePath(): void
+    {
+        if (!function_exists('posix_kill')) {
+            $this->markTestSkipped('needs ext-posix');
+        }
+        // The stemmer's id() is stored in the middle of the creation, between two tables.
+        $code = 'final class KillingStemmer implements Fuzor\Stemmer {'
+            . ' public function id(): string { posix_kill(getmypid(), 9); return "never"; }'
+            . ' public function stem(string $word): string { return $word; } }'
+            . ' new Fuzor\Index($path, schema: new Fuzor\SchemaConfig(stemmer: KillingStemmer::class)); echo "ok";';
+        $this->assertSame([''], $this->runTogether(1, $this->dbPath, $code));
+
+        $this->assertFileDoesNotExist($this->dbPath);
+        $this->assertNotSame([], $this->indexFiles(), 'the process was killed after it began to write');
+        $index = new Index($this->dbPath);
+        $index->insert([['id' => 1, 'title' => 'sedan']]);
+        $this->assertSame([1], $index->search('sedan')->getIds());
+        $index->close();
+        $this->assertNotSame([], Index::cleanupTempFiles($this->dbPath, 0));
+        $this->assertSame([basename($this->dbPath)], $this->indexFiles());
+    }
+
+    public function testANewIndexIgnoresTheWalOfADeletedOne(): void
+    {
+        $old = new Index($this->dbPath);
+        $old->insert([['id' => 1, 'title' => 'sedan']]);
+        $wal = (string) file_get_contents($this->dbPath . '-wal');
+        $this->assertNotSame('', $wal);
+        $old->close();
+        unlink($this->dbPath);
+        file_put_contents($this->dbPath . '-wal', $wal);
+
+        $index = new Index($this->dbPath);
+        $this->assertSame(0, $index->count());
+        $index->insert([['id' => 2, 'title' => 'coupe']]);
+        $this->assertSame([], $index->search('sedan')->getIds());
+        $index->close();
+
+        $this->assertSame([2], new Index($this->dbPath)->search('coupe')->getIds());
+    }
+
+    public function testANewIndexIsCreatedAtTheTargetOfADanglingLink(): void
+    {
+        $target = $this->dbPath . '.target';
+        symlink(basename($target), $this->dbPath);
+
+        new Index($this->dbPath)->insert([['id' => 1, 'title' => 'sedan']]);
+
+        $this->assertTrue(is_link($this->dbPath));
+        $this->assertFileExists($target);
+        $this->assertSame([1], new Index($this->dbPath)->search('sedan')->getIds());
+    }
+
     public function testRebuildIgnoresTheReplacedFilesWal(): void
     {
         new Index($this->dbPath)->close();

@@ -75,7 +75,7 @@ API and may change in any release.
 | `snapshotTo(string $path)` | `void` | Publish a point-in-time copy at `$path` |
 | `Index::install(string $file, string $path, bool $check = false)` | `void` | Check a file made elsewhere and publish it at `$path` ([Operations](operations.md#snapshots-and-moving-indexes)) |
 | `Index::remove(string $path)` | `list<string>` | Delete an index with all its versions and sidecar files; returns the deleted paths |
-| `Index::cleanupTempFiles(string $path, int $minAgeSeconds = 3600)` | `list<string>` | Delete files left by killed rebuilds and snapshots ([Operations](operations.md#temporary-files)) |
+| `Index::cleanupTempFiles(string $path, int $minAgeSeconds = 3600)` | `list<string>` | Delete files left by killed rebuilds, snapshots and creations ([Operations](operations.md#temporary-files)) |
 
 ## `SchemaConfig`
 

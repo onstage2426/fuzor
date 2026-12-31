@@ -585,7 +585,9 @@ final class Index implements \Countable
      * If the file at $path already exists and $force is false, the index is opened with the
      * schema stored in it; a $schema passed then must be that schema (schemaDifferences()), so
      * the same call creates the index and opens it later. If the file does not exist, or $force
-     * is true, a new index is created with $schema.
+     * is true, a new index is created with $schema. A new file appears at $path only once it is
+     * complete, so any number of processes may create the same index at the same moment: one
+     * creates it and the others open it.
      *
      * @param  string           $path     Absolute or relative path to the SQLite index file.
      * @param  bool             $force    Overwrite any existing file at $path.
@@ -623,7 +625,12 @@ final class Index implements \Countable
         if ($this->readonly && !file_exists($resolved)) {
             throw new IOException("Index does not exist: {$resolved}");
         }
-        if (file_exists($resolved) && !$force) {
+        $existed = file_exists($resolved);
+        if (!$existed && $this->createIndexFile($schema)) {
+            return;
+        }
+        // force: true replaces the file found at the start, never one that appeared since then.
+        if (!$existed || !$force) {
             $this->selectIndex();
             $differences = $schemaProvided ? $this->schemaDifferences($schema, $stemmerClass, $stopWords) : [];
             if ($differences !== []) {
@@ -634,10 +641,8 @@ final class Index implements \Countable
                     . ' index with an empty one.'
                 );
             }
-        } elseif (file_exists($resolved)) {
-            $this->replaceWithEmptyIndex($schema);
         } else {
-            $this->createIndex($schema);
+            $this->replaceWithEmptyIndex($schema);
         }
     }
 
@@ -1356,8 +1361,8 @@ final class Index implements \Countable
      * type safety. doclist is WITHOUT ROWID (clustered on term_id, doc_id), replacing
      * the old term_id secondary index with a zero-heap-fetch primary scan.
      *
-     * Only called when no file exists at the path; replaceWithEmptyIndex() handles force: true
-     * over an existing one.
+     * Writes the file step by step, so it runs on a name no other process opens: the temp path
+     * of a build. createIndexFile() decides that, and names the two cases it has to run in place.
      *
      * @param  SchemaConfig $schema Schema options persisted at creation time.
      * @throws QueryException If schema->stemmer is not a class implementing Stemmer.
@@ -13709,6 +13714,69 @@ final class Index implements \Countable
     }
 
     /**
+     * No file at the path: create the index there, complete from the moment it is visible.
+     *
+     * The index is built under a temp name and then given its real name with link(), which fails
+     * when the name is taken. So of several processes creating the same index the first to finish
+     * wins, the others leave its file alone (it may hold documents by then), and a process killed
+     * halfway leaves nothing at the path.
+     *
+     * A temp path of a running build is written directly: it belongs to that build alone. So is
+     * a symlink whose target is missing (the file goes where the link points), and a path on a
+     * filesystem that has neither hard links nor symlinks (hosts may also disable the functions).
+     *
+     * @return bool True when the index was created in place and is open; false when a complete
+     *              file is at the path, from here or from another process, still to be opened.
+     * @throws IOException    If the temp file cannot be created.
+     * @throws QueryException If schema->stemmer is not a class implementing Stemmer.
+     */
+    private function createIndexFile(SchemaConfig $schema): bool
+    {
+        if (preg_match('/\.tmp-[0-9a-f]{8}$/D', $this->path) !== 1 && !is_link($this->path)) {
+            $this->buildEmptyIndex($schema, self::publishNewFile(...));
+            clearstatcache(true, $this->path);
+            if (file_exists($this->path)) {
+                return false;
+            }
+        }
+        $this->createIndex($schema);
+        return true;
+    }
+
+    /**
+     * Give a finished, closed build the name $resolved unless something has that name already.
+     *
+     * A -wal or -journal left at the path by a deleted index would be replayed into a file of
+     * that name (see publishVersion()). It cannot be deleted here, since it may belong to the
+     * index another process created a moment ago; the build is then published as a version
+     * behind a symlink, whose sidecars have other names. The same is tried where the filesystem
+     * has no hard links.
+     *
+     * @param string $tmp      Temp path from claimTempPath(); its lock must still be held.
+     * @param string $resolved Index path.
+     * @throws IOException If the build cannot be renamed.
+     */
+    private static function publishNewFile(string $tmp, string $resolved): void
+    {
+        $leftovers = array_filter(
+            ['-wal', '-shm', '-journal'],
+            static fn(string $suffix): bool => file_exists($resolved . $suffix),
+        );
+        if ($leftovers === [] && function_exists('link') && @link($tmp, $resolved)) {
+            @unlink($tmp);
+            return;
+        }
+        // The version first, so the link never points at a missing file.
+        $version = $resolved . '.v-' . substr($tmp, -8);
+        if (!rename($tmp, $version)) {
+            throw new IOException("Failed to move the new index into place at {$version}.");
+        }
+        if (!function_exists('symlink') || !@symlink(basename($version), $resolved)) {
+            @unlink($version);
+        }
+    }
+
+    /**
      * force: true over an existing file: build an empty index under a temp name and publish
      * it like rebuild() does, then open it.
      *
@@ -13724,11 +13792,25 @@ final class Index implements \Countable
         if (!self::exists($this->path)) {
             throw new IOException("Refusing to overwrite non-Fuzor file: {$this->path}");
         }
+        $this->buildEmptyIndex($schema, self::publishVersion(...));
+        $this->selectIndex();
+    }
+
+    /**
+     * Build an empty index under a claimed temp name next to the path and hand the closed file
+     * to $publish; the temp files are removed when either fails.
+     *
+     * @param callable(string, string): void $publish Takes the temp path and the index path.
+     * @throws IOException    If the temp file cannot be created, or $publish fails.
+     * @throws QueryException If schema->stemmer is not a class implementing Stemmer.
+     */
+    private function buildEmptyIndex(SchemaConfig $schema, callable $publish): void
+    {
         self::cleanupTempFiles($this->path);
         [$tmp, $tmpLock] = self::claimTempPath($this->path);
         try {
             new self($tmp, config: $this->config, schema: $schema)->close();
-            self::publishVersion($tmp, $this->path);
+            $publish($tmp, $this->path);
         } catch (\Throwable $e) {
             foreach (['', '-wal', '-shm', '-journal'] as $suffix) {
                 @unlink($tmp . $suffix);
@@ -13737,6 +13819,5 @@ final class Index implements \Countable
         } finally {
             self::releaseTempPath($tmp, $tmpLock);
         }
-        $this->selectIndex();
     }
 }
