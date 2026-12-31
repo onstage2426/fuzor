@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2 - 2026-12-31
+
+Fixed:
+
+- Several processes creating the same index at the same moment could fail with "schema revision 1, written by Fuzor 1.x", "no such table: info" or "database is locked", and a process killed while creating an index left a half-made file that no later `new Index()` could open. A new index now appears at its path only when it is complete: one process creates it and the others open it.
+
 ## 2.0.1 - 2026-12-30
 
 Fixed:
