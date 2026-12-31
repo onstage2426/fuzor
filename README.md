@@ -55,7 +55,7 @@ $result->facetDistribution; // ['brand' => ['Fellwalk' => 1, 'Northpeak' => 1]]
 $index->search('waterprof boots'); // a typo still finds "Waterproof hiking boots"
 ```
 
-[Getting started](docs/getting-started.md) builds a complete search page from here.
+[Getting started](https://onstage2426.github.io/fuzor/getting-started) builds a complete search page from here.
 
 Using Laravel? [Fuzor for Laravel Scout](https://github.com/onstage2426/fuzor-scout) searches your Eloquent models.
 
@@ -93,11 +93,14 @@ your application is usually the simpler choice.
 
 ## Documentation
 
-The documentation is at [onstage2426.github.io/fuzor](https://onstage2426.github.io/fuzor/), with
-[llms.txt](https://onstage2426.github.io/fuzor/llms.txt) for language models. The same Markdown is in
-[docs/](docs/README.md) and ships with the package, so it can be read offline in
-`vendor/onstage2426/fuzor/docs/`. Start with [Getting started](docs/getting-started.md) and
-[Concepts](docs/concepts.md); the [API reference](docs/reference.md) lists every class and option.
+The documentation is at [onstage2426.github.io/fuzor](https://onstage2426.github.io/fuzor/). Start with
+[Getting started](https://onstage2426.github.io/fuzor/getting-started) and
+[Concepts](https://onstage2426.github.io/fuzor/concepts); the
+[API reference](https://onstage2426.github.io/fuzor/reference) lists every class and option.
+
+The same pages ship with the package as Markdown, for the version you installed: see
+[docs/](docs/README.md), or `vendor/onstage2426/fuzor/docs/` offline. For language models there is
+[llms.txt](https://onstage2426.github.io/fuzor/llms.txt).
 
 Upgrading from 1.x: the [changelog](CHANGELOG.md) lists every breaking change of 2.0. Indexes written by
 1.x have to be rebuilt.
