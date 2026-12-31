@@ -91,6 +91,7 @@ export default defineConfig({
     nav: [
       { text: 'Guide', link: '/getting-started' },
       { text: 'Reference', link: '/reference' },
+      { text: 'Laravel Scout', link: 'https://github.com/onstage2426/fuzor-scout' },
       { text: 'Changelog', link: `${repo}/blob/${branch}/CHANGELOG.md` },
     ],
     sidebar: [

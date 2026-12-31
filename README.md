@@ -57,6 +57,8 @@ $index->search('waterprof boots'); // a typo still finds "Waterproof hiking boot
 
 [Getting started](docs/getting-started.md) builds a complete search page from here.
 
+Using Laravel? [Fuzor for Laravel Scout](https://github.com/onstage2426/fuzor-scout) searches your Eloquent models.
+
 ## Why Fuzor
 
 - **Nothing to run.** One file per index, searched by any number of PHP workers. No server, no
